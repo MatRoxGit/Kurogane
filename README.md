@@ -48,31 +48,42 @@ Trois garanties, dans cet ordre :
 
 ## Compiler
 
-Visual Studio 2022 (17.8+) ou le SDK .NET 8 en ligne de commande :
-
 ```
-dotnet build src/Kurogane/Kurogane.csproj -c Release
+build.cmd
 ```
 
-Cible : `net8.0-windows`, x64. Aucun paquet NuGet.
+Deux exécutables sortent dans `dist\` :
 
-Pour produire le binaire autonome déployé sur la machine de test :
+| | Sous-système | Pour quoi |
+| --- | --- | --- |
+| `kurogane.exe` | console | toutes les commandes ; PowerShell attend sa fin |
+| `kuroganew.exe` | graphique | ce que le shell lance lui-même |
+
+**Pourquoi deux.** Windows crée et affiche une console pour tout processus
+console lancé sans terminal — avant que notre code démarre, donc impossible
+à devancer de l'intérieur. Un double-clic sur un dossier faisait apparaître
+un terminal noir à côté de l'explorateur. Le sous-système se décide à la
+compilation : le seul remède est de ne pas en être un. C'est la séparation
+que Python retient entre `python.exe` et `pythonw.exe`.
+
+Les deux viennent du **même** `.csproj` — MSBuild accepte de surcharger
+`OutputType` et `AssemblyName` en ligne de commande. Un second projet aurait
+dupliqué les sources et les liaisons XAML pour rien.
+
+Le script vide le dossier intermédiaire entre les deux publications. Le
+déplacer plutôt que le vider avait paru plus propre et s'est révélé faux :
+le SDK n'exclut des sources que le dossier intermédiaire qu'on lui
+**déclare**, donc pointer ailleurs fait rentrer `obj\` dans les sources et
+chaque membre XAML se retrouve défini deux fois.
+
+Publication manuelle, si besoin d'un seul des deux :
 
 ```
-dotnet publish src/Kurogane/Kurogane.csproj -c Release -r win-x64 ^
-  --self-contained true -p:PublishSingleFile=true
+dotnet publish src\Kurogane\Kurogane.csproj -c Release -r win-x64 ^
+    --self-contained true -p:PublishSingleFile=true -o dist
 ```
 
-**Le fichier à déployer est celui de `publish\`**, pas celui à côté des DLL :
-
-```
-src\Kurogane\bin\Release\net8.0-windows\win-x64\publish\kurogane.exe
-```
-
-Les deux dossiers contiennent un `kurogane.exe` et se ressemblent. Celui du
-dossier parent pèse environ 150 Ko et ne fonctionne qu'entouré de ses 250
-fichiers ; celui de `publish\` pèse environ 160 Mo et se suffit à lui-même.
-La taille est le moyen le plus rapide de ne pas se tromper.
+Déploiement : copier les deux `.exe` à côté de `themes\` et `assets\`.
 
 ## Utiliser
 
@@ -703,6 +714,49 @@ Le **mode de rangement automatique** du cahier des charges en relèvera plus
 encore : là, Kurogane décidera fichier par fichier sans validation
 individuelle, et chaque déplacement devra être journalisé et défaisable.
 
+## Kurogane comme ouvreur de dossiers
+
+```
+kurogane explorateur --defaut --theme themes\kurogane-obsidian.json --commit
+```
+
+Un double-clic sur un dossier ouvre alors l'explorateur Kurogane. Trois clés
+en HKCU, sans élévation, par le socle — donc `restore --last --commit`
+défait tout.
+
+**Ce qui compte est la désignation du verbe, pas son nom.**
+`HKLM\Software\Classes\Directory\shell` vaut `none` : Windows déclare
+qu'un dossier n'a pas de verbe par défaut, et définir un verbe « open » sans
+le désigner ne déclenche rien. La sonde avait d'abord conclu à tort que les
+associations ne gouvernaient pas l'ouverture d'un dossier, faute d'avoir
+visé cette valeur.
+
+UCPD — le pilote qui protège les associations de Microsoft — n'intercepte
+aucune de ces écritures, mesuré avant toute conclusion.
+
+Un filet accompagne le remplacement : si la fenêtre Kurogane ne démarre pas,
+le dossier est rouvert avec l'Explorateur. Sans lui, une version cassée
+priverait l'utilisateur de tout moyen d'ouvrir un dossier — y compris pour
+aller réparer.
+
+### Ce que ça ne couvre pas
+
+**Win+E** reste à l'Explorateur : il passe par une autre clé, et la
+stratégie qui la visait n'a rien donné.
+
+**Les nœuds de l'espace de noms** — « Ce PC », « Réseau », la corbeille, le
+panneau de configuration — ne sont pas des dossiers du disque et ne passent
+pas par cette clé. `probe-explorateur --espace` a relevé l'essentiel :
+« Ce PC » déclare `none` sur son propre `CLSID\…\shell`, donc la même
+désignation s'y appliquerait ; les autres n'ont aucune clé `shell`.
+
+Mais les afficher est un autre chantier. L'énumération COM fonctionne
+partout, et c'est précisément ce qu'elle rapporte qui tranche : au panneau
+de configuration et dans les bibliothèques, **aucun élément n'a de chemin de
+fichier**. `SourceFichiers` raisonne en chemins de disque ; il faudra une
+source d'espace de noms à côté, ce que `ISourceNoeuds` prévoyait depuis le
+premier jour.
+
 ## La couche bureau
 
 Le menu contextuel du bureau appartient à une `SysListView32` logée dans un
@@ -834,7 +888,7 @@ Le multi-écran pour le placement automatique, et le comportement de
 
 ## État
 
-v0.82.0 — mode sombre, accent, fond d'écran, 15 icônes réparties sur trois
+v0.86.0 — mode sombre, accent, fond d'écran, 15 icônes réparties sur trois
 mécanismes (registre utilisateur, registre machine, `desktop.ini`), barre des
 tâches et menu Démarrer.
 

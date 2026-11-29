@@ -9,9 +9,8 @@ namespace Kurogane.Explorateur;
 /// Lance l'explorateur Kurogane.
 ///
 /// Rien n'est écrit et rien n'est modifié dans le système : c'est une
-/// fenêtre, pas un réglage. Le remplacement du gestionnaire de dossiers par
-/// défaut — vérifié faisable et réversible le 2 novembre — viendra plus
-/// tard, comme module de thème soumis au socle.
+/// fenêtre, pas un réglage. La désignation de Kurogane comme ouvreur de
+/// dossiers est une commande à part, soumise au socle.
 /// </summary>
 public static class ExplorateurApp
 {
@@ -50,6 +49,13 @@ public static class ExplorateurApp
         catch (Exception ex)
         {
             journal.Error($"{ex.GetType().Name} : {ex.Message}");
+
+            // Filet du remplacement : quand Kurogane est désigné ouvreur de
+            // dossiers, c'est le shell qui nous appelle. Si notre fenêtre
+            // ne démarre pas, l'utilisateur se retrouverait sans aucun
+            // moyen d'ouvrir un dossier — y compris pour aller réparer.
+            // L'Explorateur prend alors le relais.
+            Secours(journal, chemin);
             return 1;
         }
 
@@ -57,6 +63,33 @@ public static class ExplorateurApp
         journal.Ok("Rien n'a été écrit : il n'y a aucun état à restaurer.");
 
         return 0;
+    }
+
+    /// <summary>
+    /// Ouvre le dossier avec l'Explorateur de Windows.
+    ///
+    /// Le même principe que la valeur témoin des sondes : ce qui est posé
+    /// en remplacement doit reproduire le comportement d'origine quand il
+    /// échoue. Une surcharge oubliée, ou une version cassée de Kurogane,
+    /// ne doit jamais empêcher d'ouvrir un dossier.
+    /// </summary>
+    private static void Secours(Journal journal, string chemin)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = "explorer.exe",
+                Arguments = $"\"{chemin}\"",
+                UseShellExecute = true,
+            });
+
+            journal.Warn("Repli : le dossier a été ouvert avec l'Explorateur.");
+        }
+        catch (Exception ex)
+        {
+            journal.Error($"Repli impossible : {ex.Message}");
+        }
     }
 
     /// <summary>

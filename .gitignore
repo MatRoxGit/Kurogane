@@ -14,6 +14,9 @@ obj/
 ## Sorties et artefacts locaux
 artifacts/
 publish/
+dist/
+obj-w/
+bin-w/
 *.log
 
 ## Assets lourds en cours de travail (sources Photoshop / Illustrator)

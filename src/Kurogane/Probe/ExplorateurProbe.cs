@@ -172,6 +172,81 @@ internal static class ExplorateurProbe
     /// niveaux de clé réellement créés sont supprimés, du plus profond au
     /// plus haut. Et la simulation reste le défaut.
     /// </summary>
+    /// <summary>
+    /// Les nœuds de l'espace de noms que l'utilisateur ouvre comme des
+    /// dossiers, bien qu'ils n'en soient pas — LECTURE SEULE.
+    ///
+    /// Désigner Kurogane sur <c>Directory\shell</c> ne gouverne que les
+    /// dossiers du disque. « Ce PC » et « Réseau » sont des CLSID, avec
+    /// chacun leur propre clé <c>shell</c>. Avant d'écrire une source COM
+    /// pour les afficher, deux choses sont à établir plutôt qu'à
+    /// supposer : lesquels déclarent déjà un verbe, et lesquels se
+    /// laissent énumérer par nous.
+    /// </summary>
+    internal static int Espace(Journal journal)
+    {
+        var noeuds = new (string Nom, string Clsid, string Analyse)[]
+        {
+            ("Ce PC",                 "{20D04FE0-3AEA-1069-A2D8-08002B30309D}",
+                                      "shell:MyComputerFolder"),
+            ("Réseau",                "{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}",
+                                      "shell:NetworkPlacesFolder"),
+            ("Corbeille",             "{645FF040-5081-101B-9F08-00AA002F954E}",
+                                      "shell:RecycleBinFolder"),
+            ("Panneau de configuration", "{26EE0668-A00A-44D7-9371-BEB064C98683}",
+                                      "shell:ControlPanelFolder"),
+            ("Accueil",               "{679F85CB-0220-4080-B29B-5540CC05AAB6}",
+                                      "shell:::{679f85cb-0220-4080-b29b-5540cc05aab6}"),
+            ("Bibliothèques",         "{031E4825-7B94-4DC3-B131-E946B44C8DD5}",
+                                      "shell:Libraries"),
+        };
+
+        journal.Step("QUI DÉCLARE UN VERBE");
+        journal.Info("Un nœud sans verbe par défaut ne nous appellera jamais,");
+        journal.Info("quelle que soit la désignation posée sur Directory.");
+        journal.Blank();
+
+        foreach (var noeud in noeuds)
+        {
+            string sous = $@"CLSID\{noeud.Clsid}\shell";
+
+            string? machine = Lecture(Registry.ClassesRoot, sous);
+            string? utilisateur = Lecture(Registry.CurrentUser, @"Software\Classes\" + sous);
+
+            journal.Info($"  {noeud.Nom}");
+            journal.Info($"      HKCR  {Dire(machine)}");
+            journal.Info($"      HKCU  {Dire(utilisateur)}");
+        }
+
+        journal.Blank();
+        journal.Step("QUI SE LAISSE ÉNUMÉRER");
+        journal.Info("Ce que notre source COM pourrait afficher. Un chemin vide");
+        journal.Info("signale un élément sans équivalent sur le disque — c'est");
+        journal.Info("précisément ce que SourceFichiers ne sait pas traiter.");
+        journal.Blank();
+
+        foreach (var noeud in noeuds)
+        {
+            var enfants = Kurogane.Native.AccesRapideNative.Enfants(noeud.Analyse, 8);
+
+            journal.Info($"  {noeud.Nom} — {enfants.Count} enfant(s) lus");
+
+            foreach (var (nom, chemin) in enfants)
+                journal.Info($"      {nom}{(chemin.Length == 0 ? "   (sans chemin)" : "   " + chemin)}");
+        }
+
+        return 0;
+    }
+
+    private static string? Lecture(RegistryKey racine, string sous)
+    {
+        using var cle = racine.OpenSubKey(sous);
+        return cle?.GetValue(null) as string;
+    }
+
+    private static string Dire(string? valeur) =>
+        valeur is null ? "clé absente" : valeur.Length == 0 ? "(vide)" : valeur;
+
     internal static int Essai(Journal journal, bool commit)
     {
         string chemin = Niveaux("Directory")[^1];

@@ -25,6 +25,14 @@ public sealed class ThemeDefinition
     [JsonIgnore]
     public string BaseDirectory { get; set; } = "";
 
+    /// <summary>
+    /// Le fichier dont ce thème a été chargé. Nécessaire au module qui
+    /// désigne Kurogane comme ouvreur de dossiers : la ligne de commande
+    /// inscrite au registre doit pouvoir retrouver le thème, et un chemin
+    /// relatif n'aurait aucun sens pour le shell.
+    /// </summary>
+    public string SourcePath { get; set; } = "";
+
     private static readonly JsonSerializerOptions Opts = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -42,6 +50,7 @@ public sealed class ThemeDefinition
             ?? throw new InvalidDataException($"Thème illisible : {full}");
 
         theme.BaseDirectory = Path.GetDirectoryName(full) ?? "";
+        theme.SourcePath = full;
         return theme;
     }
 
@@ -237,6 +246,12 @@ public sealed class ExplorateurSection
     /// raison.
     /// </summary>
     public bool? AfficherSysteme { get; set; }
+
+    /// <summary>
+    /// Désigner Kurogane comme ouvreur de dossiers. Absent ou faux : le
+    /// double-clic reste à l'Explorateur de Windows.
+    /// </summary>
+    public bool? Defaut { get; set; }
 }
 
 public sealed class StartMenuSection

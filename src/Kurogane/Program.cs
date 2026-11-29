@@ -8,7 +8,7 @@ namespace Kurogane;
 
 internal static class Program
 {
-    private const string Version = "0.82.0";
+    private const string Version = "0.86.0";
 
     private static readonly IThemeModule[] Modules =
     {
@@ -19,11 +19,26 @@ internal static class Program
         new SpecialFoldersModule(),
         new ShellIconsModule(),
         new TaskbarModule(),
+        new ExplorateurDefautModule(),
     };
+
+    /// <summary>Les commandes qui ouvrent une fenêtre et n'ont pas besoin d'un terminal.</summary>
+    private static readonly string[] AvecFenetre = { "explorateur", "barre", "bureau" };
 
     [STAThread]
     private static int Main(string[] args)
     {
+        // Première ligne du programme, avant l'encodage et la déclaration
+        // DPI. Windows crée et affiche la console AVANT que notre code
+        // démarre : on ne peut que raccourcir son passage, pas l'éviter.
+        // Chaque instruction placée avant ce masquage la laisse visible
+        // d'autant — et un exécutable à fichier unique s'extrait au
+        // premier lancement, ce qui allonge encore le délai.
+        if (args.Length > 0
+            && AvecFenetre.Contains(args[0].ToLowerInvariant())
+            && !args.Contains("--defaut"))
+            Kurogane.Native.ConsoleNative.MasquerSiSeule();
+
         Console.OutputEncoding = System.Text.Encoding.UTF8;
 
         // Avant toute lecture de géométrie : sans cette déclaration, Windows
@@ -48,7 +63,9 @@ internal static class Program
                 "probe-taskbar-fenetres" => CmdProbeTaskbarFenetres(),
                 "barre" => CmdBarre(args),
                 "bureau" => CmdBureau(args),
-                "explorateur" => CmdExplorateur(args),
+                "explorateur" => Has(args, "--defaut")
+                    ? CmdExplorateurDefaut(args)
+                    : CmdExplorateur(args),
                 "probe-chrome" => CmdProbeChrome(args),
                 "probe-contraste" => CmdProbeContraste(args),
                 "contraste" => CmdContraste(args),
@@ -476,6 +493,8 @@ internal static class Program
     {
         using var journal = new Journal("probe-explorateur");
 
+        if (args.Contains("--espace")) return ExplorateurProbe.Espace(journal);
+
         bool commit = args.Contains("--commit");
 
         if (args.Contains("--ouverture"))
@@ -634,6 +653,49 @@ internal static class Program
     /// Ouvre l'explorateur Kurogane. Le thème est facultatif : sans lui, la
     /// fenêtre s'ouvre sans icônes plutôt que de refuser de démarrer.
     /// </summary>
+    /// <summary>
+    /// Désigne Kurogane comme ouvreur de dossiers, par le socle.
+    ///
+    /// Commande à part et non réglage de thème : changer ce qui s'ouvre au
+    /// double-clic n'est pas de la mise en couleurs, et ne doit pas
+    /// arriver par surprise au détour d'un « apply ». Le module reste
+    /// néanmoins dans la liste, pour un thème qui le demanderait
+    /// explicitement.
+    /// </summary>
+    private static int CmdExplorateurDefaut(string[] args)
+    {
+        string? chemin = Flag(args, "--theme");
+
+        if (chemin is null)
+        {
+            Console.Error.WriteLine(
+                "Usage : kurogane explorateur --defaut --theme <fichier.json> [--commit]");
+            return 2;
+        }
+
+        bool commit = Has(args, "--commit");
+
+        using var journal = new Journal(commit ? "explorateur-defaut" : "simulation");
+
+        var theme = ThemeDefinition.Load(chemin);
+
+        journal.Step("Kurogane comme ouvreur de dossiers");
+        journal.Info($"thème : {Path.GetFullPath(chemin)}");
+        journal.Info($"exécutable : {Environment.ProcessPath}");
+        journal.Blank();
+
+        var module = new ExplorateurDefautModule();
+
+        // AppliesTo lit le thème ; ici c'est la commande qui décide, pas
+        // le fichier. On planifie directement.
+        var planned = module.Plan(theme)
+                            .Select(c => new PlanItem(module.Name, module.Level, c))
+                            .ToList();
+
+        return Execute(theme.Name, planned, commit, journal,
+                       j => module.PostApply(theme, j));
+    }
+
     private static int CmdExplorateur(string[] args)
     {
         using var journal = new Journal("explorateur");
@@ -1049,7 +1111,7 @@ internal static class Program
                   le shell, la clé DesktopBackground\Shell, et les
                   gestionnaires COM. Lecture seule.
 
-              probe-explorateur [--essai | --ouverture [--commit]]
+              probe-explorateur [--essai | --ouverture [--commit] | --espace]
                   Relève qui ouvre un dossier aujourd'hui, où c'est écrit, et
                   si le User Choice Protection Driver intercepte les
                   associations. Décide si l'explorateur Kurogane pourra un
@@ -1082,6 +1144,19 @@ internal static class Program
                   rend tout. Sert à distinguer un attribut refusé par
                   Windows d'un attribut accepté mais ignoré par
                   l'application. Rien n'est écrit.
+
+              explorateur --defaut --theme <fichier.json> [--commit]
+                  Désigne Kurogane comme ouvreur de dossiers : un double-clic
+                  sur un dossier ouvre l'explorateur Kurogane au lieu de
+                  celui de Windows.
+                  Trois clés en HKCU, sans élévation. Ce qui compte est la
+                  DÉSIGNATION du verbe par défaut, pas son nom : Windows
+                  déclare qu'un dossier n'en a pas, et définir un verbe
+                  « open » sans le désigner ne déclenche rien.
+                  Win+E reste à l'Explorateur, qui passe par une autre clé.
+                  Passe par le socle : pour revenir en arrière,
+                  « restore --last --commit ».
+                  Sans --commit, rien n'est écrit.
 
               explorateur [<dossier>] [--theme <fichier.json>]
                   Ouvre l'explorateur Kurogane sur un dossier. Navigation en

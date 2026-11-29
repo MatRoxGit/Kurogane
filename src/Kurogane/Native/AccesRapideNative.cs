@@ -150,6 +150,79 @@ internal static class AccesRapideNative
     /// liste vide si le shell ne répond pas — un volet sans accès rapide
     /// reste utilisable, une exception au démarrage non.
     /// </summary>
+    /// <summary>
+    /// Les enfants d'un nœud de l'espace de noms, sans filtre.
+    ///
+    /// Même plomberie que l'accès rapide, mais sur n'importe quel nom
+    /// d'analyse : « Ce PC », « Réseau », la corbeille. Le chemin rendu
+    /// est vide quand l'élément n'en a pas — une imprimante, un lecteur
+    /// réseau non monté — et c'est une information en soi.
+    /// </summary>
+    internal static IReadOnlyList<(string Nom, string Chemin)> Enfants(
+        string nomAnalyse, int maximum = 40)
+    {
+        var trouves = new List<(string, string)>();
+
+        IShellItem? racine = null;
+        IEnumShellItems? enumeration = null;
+
+        try
+        {
+            SHCreateItemFromParsingName(nomAnalyse, IntPtr.Zero, IdElement, out racine);
+
+            var bhid = IdEnumerer;
+            var iid = IdEnumeration;
+
+            if (racine.BindToHandler(IntPtr.Zero, ref bhid, ref iid,
+                                     out IntPtr pointeur) < 0
+                || pointeur == IntPtr.Zero)
+                return trouves;
+
+            enumeration = (IEnumShellItems)Marshal.GetObjectForIUnknown(pointeur);
+            Marshal.Release(pointeur);
+
+            while (trouves.Count < maximum
+                   && enumeration.Next(1, out IShellItem element, out uint obtenus) == 0
+                   && obtenus == 1)
+            {
+                try
+                {
+                    string nom = "";
+                    string chemin = "";
+
+                    if (element.GetDisplayName(NomAffiche, out IntPtr libelle) >= 0)
+                    {
+                        nom = Marshal.PtrToStringUni(libelle) ?? "";
+                        Marshal.FreeCoTaskMem(libelle);
+                    }
+
+                    if (element.GetDisplayName(CheminFichier, out IntPtr brut) >= 0)
+                    {
+                        chemin = Marshal.PtrToStringUni(brut) ?? "";
+                        Marshal.FreeCoTaskMem(brut);
+                    }
+
+                    trouves.Add((nom, chemin));
+                }
+                finally
+                {
+                    Marshal.ReleaseComObject(element);
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // Nœud inconnu de cette version de Windows, ou refusé.
+        }
+        finally
+        {
+            if (enumeration is not null) Marshal.ReleaseComObject(enumeration);
+            if (racine is not null) Marshal.ReleaseComObject(racine);
+        }
+
+        return trouves;
+    }
+
     internal static IReadOnlyList<(string Nom, string Chemin)> Lire(int maximum = 12)
     {
         var epingles = new List<(string, string)>();
