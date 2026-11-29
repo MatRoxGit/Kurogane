@@ -8,7 +8,7 @@ namespace Kurogane;
 
 internal static class Program
 {
-    private const string Version = "0.86.0";
+    private const string Version = "0.87.0";
 
     private static readonly IThemeModule[] Modules =
     {
@@ -39,7 +39,14 @@ internal static class Program
             && !args.Contains("--defaut"))
             Kurogane.Native.ConsoleNative.MasquerSiSeule();
 
-        Console.OutputEncoding = System.Text.Encoding.UTF8;
+        // L'accesseur lève quand il n'y a PAS de console : il appelle
+        // SetConsoleOutputCP, qui échoue sans console attachée. Dans la
+        // version fenêtrée lancée par le shell, cette ligne tuait donc le
+        // processus avant toute chose — sans console pour l'afficher ni
+        // journal pour l'enregistrer. Un double-clic sur un dossier ne
+        // faisait rien du tout, et rien n'expliquait pourquoi.
+        try { Console.OutputEncoding = System.Text.Encoding.UTF8; }
+        catch (Exception) { /* pas de console : rien à régler. */ }
 
         // Avant toute lecture de géométrie : sans cette déclaration, Windows
         // virtualise les coordonnées sur un écran mis à l'échelle et les
@@ -50,45 +57,85 @@ internal static class Program
 
         try
         {
-            return args[0].ToLowerInvariant() switch
-            {
-                "apply"    => CmdApply(args),
-                "restore"  => CmdRestore(args),
-                "list"     => CmdList(),
-                "refresh-icons" => CmdRefreshIcons(args),
-                "probe-icons" => CmdProbe(args),
-                "probe-ownership" => CmdProbeOwnership(args),
-                "probe-mun" => CmdProbeMun(args),
-                "probe-taskbar" => CmdProbeTaskbar(),
-                "probe-taskbar-fenetres" => CmdProbeTaskbarFenetres(),
-                "barre" => CmdBarre(args),
-                "bureau" => CmdBureau(args),
-                "explorateur" => Has(args, "--defaut")
-                    ? CmdExplorateurDefaut(args)
-                    : CmdExplorateur(args),
-                "probe-chrome" => CmdProbeChrome(args),
-                "probe-contraste" => CmdProbeContraste(args),
-                "contraste" => CmdContraste(args),
-                "probe-explorateur" => CmdProbeExplorateur(args),
-                "probe-pack" => CmdProbePack(args),
-                "probe-bureau" => CmdProbeBureau(args),
-                // Relais appele par le shell pendant l'essai d'ouverture.
-                // Sans journal : il doit etre invisible et rapide.
-                "preuve-ouverture" => ExplorateurProbe.Preuve(
-                    args.Length > 1 ? args[1] : null),
-                "probe-mun-ecriture" => CmdProbeMunEcriture(args),
-                "substituer-mun" => CmdSubstituerMun(args),
-                "restaurer-mun" => CmdRestaurerMun(args),
-                "etat-mun" => CmdEtatMun(),
-                _          => Unknown(args[0]),
-            };
+            return Aiguiller(args);
         }
         catch (Exception ex)
         {
             Console.Error.WriteLine();
             Console.Error.WriteLine($"ERREUR : {ex.Message}");
+
+            // Dernier filet. Quand Kurogane est l'ouvreur de dossiers, une
+            // panne ici laisserait l'utilisateur sans aucun moyen d'ouvrir
+            // un dossier — y compris pour aller réparer. Et dans la version
+            // fenêtrée, il n'y a ni console ni fenêtre pour le lui dire.
+            Repli(args);
             return 1;
         }
+    }
+
+    /// <summary>
+    /// Rouvre avec l'Explorateur de Windows ce que Kurogane n'a pas su
+    /// ouvrir. Silencieux par construction : s'il échoue aussi, insister
+    /// n'apporterait rien.
+    /// </summary>
+    private static void Repli(string[] args)
+    {
+        try
+        {
+            if (!args[0].Equals("explorateur", StringComparison.OrdinalIgnoreCase)) return;
+
+            string? dossier = Positionnel(args);
+            if (dossier is null) return;
+
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = "explorer.exe",
+                Arguments = $"\"{dossier}\"",
+                UseShellExecute = true,
+            });
+        }
+        catch (Exception) { }
+    }
+
+    /// <summary>
+    /// L'aiguillage des commandes. Sorti de Main pour qu'un seul endroit
+    /// attrape les pannes : le repli vers l'Explorateur doit valoir pour
+    /// tout ce qui peut échouer, y compris avant qu'un journal existe.
+    /// </summary>
+    private static int Aiguiller(string[] args)
+    {
+        return args[0].ToLowerInvariant() switch
+        {
+            "apply"    => CmdApply(args),
+            "restore"  => CmdRestore(args),
+            "list"     => CmdList(),
+            "refresh-icons" => CmdRefreshIcons(args),
+            "probe-icons" => CmdProbe(args),
+            "probe-ownership" => CmdProbeOwnership(args),
+            "probe-mun" => CmdProbeMun(args),
+            "probe-taskbar" => CmdProbeTaskbar(),
+            "probe-taskbar-fenetres" => CmdProbeTaskbarFenetres(),
+            "barre" => CmdBarre(args),
+            "bureau" => CmdBureau(args),
+            "explorateur" => Has(args, "--defaut")
+                ? CmdExplorateurDefaut(args)
+                : CmdExplorateur(args),
+            "probe-chrome" => CmdProbeChrome(args),
+            "probe-contraste" => CmdProbeContraste(args),
+            "contraste" => CmdContraste(args),
+            "probe-explorateur" => CmdProbeExplorateur(args),
+            "probe-pack" => CmdProbePack(args),
+            "probe-bureau" => CmdProbeBureau(args),
+            // Relais appele par le shell pendant l'essai d'ouverture.
+            // Sans journal : il doit etre invisible et rapide.
+            "preuve-ouverture" => ExplorateurProbe.Preuve(
+                args.Length > 1 ? args[1] : null),
+            "probe-mun-ecriture" => CmdProbeMunEcriture(args),
+            "substituer-mun" => CmdSubstituerMun(args),
+            "restaurer-mun" => CmdRestaurerMun(args),
+            "etat-mun" => CmdEtatMun(),
+            _          => Unknown(args[0]),
+        };
     }
 
     // ---------------------------------------------------------------- apply
