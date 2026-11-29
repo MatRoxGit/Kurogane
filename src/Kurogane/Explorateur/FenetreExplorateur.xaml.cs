@@ -174,6 +174,10 @@ public partial class FenetreExplorateur : Window
             arbre.AddHandler(TreeViewItem.ExpandedEvent,
                              new RoutedEventHandler(SurExpansion));
 
+            // Le volet gauche n'avait aucun menu contextuel : clic droit,
+            // rien. Le même menu que la grille, sur le nœud survolé.
+            arbre.PreviewMouseRightButtonDown += MenuArbre;
+
             var courant = arbre;
 
             courant.SelectedItemChanged += async (_, e) =>
@@ -251,6 +255,39 @@ public partial class FenetreExplorateur : Window
         .Select(c => c.Chemin)
         .ToList();
 
+    /// <summary>
+    /// La sélection, réduite à ce qui existe sur le disque.
+    ///
+    /// Depuis que l'explorateur affiche l'espace de noms du shell, une
+    /// carte peut désigner « Panneau de configuration » ou une
+    /// bibliothèque : des emplacements qu'on parcourt, mais qui n'ont
+    /// aucun fichier derrière eux. Copier, déplacer ou supprimer n'y
+    /// veut rien dire, et les opérations de fichiers reçoivent un nom
+    /// d'analyse qu'elles ne savent pas lire.
+    ///
+    /// Filtrer ici plutôt qu'à chaque appel : une garde oubliée coûterait
+    /// un message d'erreur incompréhensible, voire une opération sur le
+    /// mauvais chemin.
+    /// </summary>
+    private List<string> Reels() => Cartes.SelectedItems
+        .OfType<CarteVue>()
+        .Where(c => !c.Source.Virtuel)
+        .Select(c => c.Chemin)
+        .ToList();
+
+    /// <summary>Vrai si la sélection comporte un élément sans fichier derrière.</summary>
+    private bool SelectionVirtuelle() => Cartes.SelectedItems
+        .OfType<CarteVue>()
+        .Any(c => c.Source.Virtuel);
+
+    /// <summary>
+    /// Le dossier courant s'il est un vrai dossier. Créer un sous-dossier
+    /// ou coller dans « Ce PC » n'a pas de sens : il n'y a pas de dossier
+    /// où écrire.
+    /// </summary>
+    private string? CourantReel =>
+        Courant is { } c && Directory.Exists(c) ? c : null;
+
     private void Actions()
     {
         // Le clic droit sélectionne ce qui est sous le curseur quand ça ne
@@ -276,13 +313,13 @@ public partial class FenetreExplorateur : Window
         MenuProprietes.Click += (_, _) => Premier(c =>
             FileOperationNative.Proprietes(c, Poignee));
 
-        MenuCopier.Click += (_, _) => PressePapiers.Poser(Choisis(), couper: false);
-        MenuCouper.Click += (_, _) => PressePapiers.Poser(Choisis(), couper: true);
+        MenuCopier.Click += (_, _) => PressePapiers.Poser(Reels(), couper: false);
+        MenuCouper.Click += (_, _) => PressePapiers.Poser(Reels(), couper: true);
         MenuColler.Click += async (_, _) => await Coller();
 
         MenuChemin.Click += (_, _) =>
         {
-            var chemins = Choisis();
+            var chemins = Reels();
             if (chemins.Count == 0) return;
 
             try { Clipboard.SetText(string.Join(Environment.NewLine, chemins)); }
@@ -336,19 +373,24 @@ public partial class FenetreExplorateur : Window
         bool fichierUnique = un
             && Cartes.SelectedItem is CarteVue v && !v.Source.EstDossier;
 
+        // Un élément de l'espace de noms s'ouvre et se parcourt ; il ne se
+        // copie pas, ne se renomme pas, ne se supprime pas. Le menu doit le
+        // dire avant le clic, pas après.
+        bool reel = aumoins && !SelectionVirtuelle();
+
         MenuOuvrir.IsEnabled     = un;
-        MenuOuvrirAvec.IsEnabled = fichierUnique;
-        MenuProprietes.IsEnabled = un;
+        MenuOuvrirAvec.IsEnabled = fichierUnique && reel;
+        MenuProprietes.IsEnabled = un && reel;
 
-        MenuCopier.IsEnabled    = aumoins;
-        MenuCouper.IsEnabled    = aumoins;
-        MenuChemin.IsEnabled    = aumoins;
-        MenuSupprimer.IsEnabled = aumoins;
-        MenuEffacer.IsEnabled   = aumoins;
+        MenuCopier.IsEnabled    = reel;
+        MenuCouper.IsEnabled    = reel;
+        MenuChemin.IsEnabled    = reel;
+        MenuSupprimer.IsEnabled = reel;
+        MenuEffacer.IsEnabled   = reel;
 
-        MenuColler.IsEnabled = Courant is not null && PressePapiers.Disponible();
-        MenuRenommer.IsEnabled = un;
-        MenuNouveauDossier.IsEnabled = Courant is not null;
+        MenuColler.IsEnabled = CourantReel is not null && PressePapiers.Disponible();
+        MenuRenommer.IsEnabled = un && reel;
+        MenuNouveauDossier.IsEnabled = CourantReel is not null;
     }
 
     private void Premier(Action<string> action)
@@ -372,7 +414,13 @@ public partial class FenetreExplorateur : Window
     /// </summary>
     private async Task Supprimer(bool definitif)
     {
-        var chemins = Choisis();
+        if (SelectionVirtuelle())
+        {
+            Chrono.Text = "ÉLÉMENT SYSTÈME : SUPPRESSION SANS OBJET";
+            return;
+        }
+
+        var chemins = Reels();
         if (chemins.Count == 0) return;
 
         var issue = definitif
@@ -395,7 +443,7 @@ public partial class FenetreExplorateur : Window
     /// </summary>
     private async Task NouveauDossier()
     {
-        if (Courant is not { } parent) return;
+        if (CourantReel is not { } parent) return;
 
         string nom = "Nouveau dossier";
         string cible = Path.Combine(parent, nom);
@@ -436,8 +484,21 @@ public partial class FenetreExplorateur : Window
 
     private async Task Coller()
     {
-        if (Courant is not { } dossier) return;
-        if (PressePapiers.Lire() is not { } contenu) return;
+        if (CourantReel is not { } dossier) return;
+
+        // Pas de chemins dans le presse-papiers : le contenu vient d'une
+        // archive, d'une pièce jointe ou d'une autre machine. Le shell sait
+        // le déposer, nous non — on le lui passe tel quel.
+        if (PressePapiers.Lire() is not { } contenu)
+        {
+            bool pose = CollerShellNative.Coller(dossier, Poignee,
+                                                 PressePapiers.Couper());
+
+            Chrono.Text = pose ? "DÉPÔT REMIS AU SHELL" : "RIEN À COLLER";
+
+            if (pose) await Rafraichir();
+            return;
+        }
 
         var issue = contenu.Couper
             ? FileOperationNative.Deplacer(contenu.Chemins, dossier, Poignee)
@@ -564,9 +625,9 @@ public partial class FenetreExplorateur : Window
     /// en train de regarder.
     /// </summary>
     private string? Destination(object origine) =>
-        Cible(origine) is { Source.EstDossier: true } dossier
+        Cible(origine) is { Source: { EstDossier: true, Virtuel: false } } dossier
             ? dossier.Chemin
-            : Courant;
+            : CourantReel;
 
     private async Task Recevoir(DragEventArgs e)
     {
@@ -640,7 +701,14 @@ public partial class FenetreExplorateur : Window
     {
         string meta;
 
-        if (racine is null)
+        if (entree.Virtuel)
+        {
+            // Ni taille ni date : un élément du panneau de configuration
+            // n'en a pas. Afficher un zéro ou le 1er janvier de l'an 1
+            // serait inventer une donnée que le shell ne fournit pas.
+            meta = "SYSTÈME";
+        }
+        else if (racine is null)
         {
             meta = entree.EstDossier ? "NOEUD" : Format(entree);
         }
@@ -658,7 +726,9 @@ public partial class FenetreExplorateur : Window
             Source = entree,
             Nom    = entree.Nom,
             Meta   = meta,
-            Date   = entree.Modifie.ToString("yyyy.MM.dd"),
+            Date   = entree.Modifie == default
+                ? "—"
+                : entree.Modifie.ToString("yyyy.MM.dd"),
             Icone  = _icones.Pour(entree),
             Attenue = entree.Cachee,
         };
@@ -679,7 +749,9 @@ public partial class FenetreExplorateur : Window
     /// </summary>
     private async Task Fouiller()
     {
-        if (Courant is not { } depart) return;
+        // La recherche descend l'arborescence du disque. Partir de « Ce PC »
+        // ou du panneau de configuration n'aurait rien à parcourir.
+        if (CourantReel is not { } depart) return;
 
         string motif = Filtre.Text.Trim();
         if (motif.Length == 0) return;
@@ -775,6 +847,35 @@ public partial class FenetreExplorateur : Window
         // Windows.
         bool etendu = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
 
+        // Au clavier il n'y a pas de curseur à suivre : le menu s'ancre
+        // sous la carte sélectionnée, comme le fait Windows.
+        if (auClavier
+            && Cartes.SelectedItem is CarteVue ancre
+            && Cartes.ItemContainerGenerator.ContainerFromItem(ancre)
+               is ListBoxItem conteneur)
+        {
+            OuvrirMenuShell(chemins, etendu, conteneur,
+                System.Windows.Controls.Primitives.PlacementMode.Bottom);
+            return;
+        }
+
+        OuvrirMenuShell(chemins, etendu, Cartes,
+            System.Windows.Controls.Primitives.PlacementMode.MousePoint);
+    }
+
+    /// <summary>
+    /// Construit le menu du shell pour ces chemins et l'affiche contre cet
+    /// élément.
+    ///
+    /// Sorti de <see cref="PlusOptions"/> le 29 novembre, quand le volet
+    /// gauche a eu besoin du même menu : un clic droit sur un nœud de
+    /// l'arbre ne donnait rien du tout, alors que tout le mécanisme
+    /// existait déjà deux mètres plus loin.
+    /// </summary>
+    private void OuvrirMenuShell(IReadOnlyList<string> chemins, bool etendu,
+        UIElement cible,
+        System.Windows.Controls.Primitives.PlacementMode placement)
+    {
         var shell = MenuShellNative.Construire(chemins, etendu);
 
         if (shell is null)
@@ -787,23 +888,8 @@ public partial class FenetreExplorateur : Window
 
         var menu = MenuShellVue.Construire(this, shell, e => _choixShell = e);
 
-        // Au clavier il n'y a pas de curseur à suivre : le menu s'ancre
-        // sous la carte sélectionnée, comme le fait Windows.
-        if (auClavier
-            && Cartes.SelectedItem is CarteVue ancre
-            && Cartes.ItemContainerGenerator.ContainerFromItem(ancre)
-               is ListBoxItem conteneur)
-        {
-            menu.PlacementTarget = conteneur;
-            menu.Placement = System.Windows.Controls.Primitives
-                                   .PlacementMode.Bottom;
-        }
-        else
-        {
-            menu.PlacementTarget = Cartes;
-            menu.Placement = System.Windows.Controls.Primitives
-                                   .PlacementMode.MousePoint;
-        }
+        menu.PlacementTarget = cible;
+        menu.Placement = placement;
 
         menu.Closed += async (_, _) =>
         {
@@ -823,6 +909,54 @@ public partial class FenetreExplorateur : Window
         };
 
         menu.IsOpen = true;
+    }
+
+    /// <summary>
+    /// Le menu du shell sur un nœud du volet gauche.
+    ///
+    /// Le clic droit sélectionne d'abord le nœud : agir sur une sélection
+    /// faite ailleurs est la pire façon de supprimer un dossier, et la
+    /// grille suit déjà cette règle.
+    /// </summary>
+    private void MenuArbre(object origine, MouseButtonEventArgs e)
+    {
+        if (origine is not TreeView arbre) return;
+
+        var noeud = NoeudSous(e.OriginalSource);
+
+        // Le nœud fictif n'est qu'une promesse de contenu, posée pour que
+        // la branche affiche sa poignée avant d'avoir été lue.
+        if (noeud is null || noeud.EstFictif || noeud.Chemin.Length == 0) return;
+
+        e.Handled = true;
+
+        if (arbre.ItemContainerGenerator.ContainerFromItem(noeud)
+            is TreeViewItem conteneur)
+            conteneur.IsSelected = true;
+
+        bool etendu = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+
+        OuvrirMenuShell(new[] { noeud.Chemin }, etendu, arbre,
+            System.Windows.Controls.Primitives.PlacementMode.MousePoint);
+    }
+
+    /// <summary>Le nœud d'arbre sous un élément cliqué.</summary>
+    private static NoeudArbre? NoeudSous(object origine)
+    {
+        var courant = origine as DependencyObject;
+
+        while (courant is not null)
+        {
+            if (courant is FrameworkElement element
+                && element.DataContext is NoeudArbre noeud)
+                return noeud;
+
+            courant = courant is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(courant)
+                : LogicalTreeHelper.GetParent(courant);
+        }
+
+        return null;
     }
 
     // -------------------------------------------------------------- édition
@@ -956,7 +1090,15 @@ public partial class FenetreExplorateur : Window
 
     private void RenommerSelection()
     {
-        if (Cartes.SelectedItem is CarteVue vue) Editer(vue);
+        if (Cartes.SelectedItem is not CarteVue vue) return;
+
+        if (vue.Source.Virtuel)
+        {
+            Chrono.Text = "ÉLÉMENT SYSTÈME : RENOMMAGE SANS OBJET";
+            return;
+        }
+
+        Editer(vue);
     }
 
     // ---------------------------------------------------------------- lasso
@@ -1014,7 +1156,9 @@ public partial class FenetreExplorateur : Window
 
             // La sélection emmène le groupe ; une carte hors sélection
             // part seule. Même règle que sur le bureau.
-            var chemins = Choisis();
+            if (tiree.Source.Virtuel) return;
+
+            var chemins = Reels();
 
             if (!chemins.Contains(tiree.Chemin, StringComparer.OrdinalIgnoreCase))
                 chemins = new List<string> { tiree.Chemin };
@@ -1110,8 +1254,8 @@ public partial class FenetreExplorateur : Window
 
         // Le premier titre porte la marge haute ; sans accès rapide, elle
         // revient à celui des nœuds système.
-        TitreSysteme.Margin = rapide ? new Thickness(18, 18, 0, 10)
-                                     : new Thickness(18, 16, 0, 10);
+        TitreSysteme.Margin = rapide ? new Thickness(12, 18, 12, 10)
+                                     : new Thickness(12, 16, 12, 10);
     }
 
     /// <summary>
@@ -1261,6 +1405,15 @@ public partial class FenetreExplorateur : Window
         Surveiller(chemin);
 
         _resume = $"{noeuds} NOEUDS // {fichiers} FICHIERS // {Poids(poids)}";
+
+        // Une grille vide ne dit pas d'elle-même si le dossier est vide ou
+        // si la lecture a échoué. Sur un nœud du shell la différence
+        // compte : « Réseau » sans découverte réseau est légitimement
+        // vide, et le confondre avec une panne ferait chercher un bogue
+        // là où il n'y en a pas.
+        if (listage.Entrees.Count == 0 && !SurDisque(chemin))
+            _resume = "NOEUD SYSTÈME // AUCUN ÉLÉMENT ÉNUMÉRABLE";
+
         Detail.Text = _resume;
 
         // Le focus part à la liste, pour que les flèches et Entrée servent
@@ -1432,7 +1585,8 @@ public partial class FenetreExplorateur : Window
         if (touche == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Alt) != 0)
         {
             e.Handled = true;
-            Premier(c => FileOperationNative.Proprietes(c, Poignee));
+            if (!SelectionVirtuelle())
+                Premier(c => FileOperationNative.Proprietes(c, Poignee));
             return;
         }
 
@@ -1481,7 +1635,7 @@ public partial class FenetreExplorateur : Window
         if (ctrl && touche == Key.C && maj)
         {
             e.Handled = true;
-            var chemins = Choisis();
+            var chemins = Reels();
             if (chemins.Count > 0)
                 try { Clipboard.SetText(string.Join(Environment.NewLine, chemins)); }
                 catch (Exception ex) { Chrono.Text = $"PRESSE-PAPIERS : {ex.GetType().Name}"; }
@@ -1491,7 +1645,7 @@ public partial class FenetreExplorateur : Window
         if (ctrl && touche is Key.C or Key.X)
         {
             e.Handled = true;
-            PressePapiers.Poser(Choisis(), couper: touche == Key.X);
+            PressePapiers.Poser(Reels(), couper: touche == Key.X);
             return;
         }
 
@@ -1619,10 +1773,6 @@ public partial class FenetreExplorateur : Window
     // --------------------------------------------------------------- cartes
 
     /// <summary>
-    /// Remonte l'arbre visuel depuis l'élément cliqué jusqu'à la carte qui
-    /// le contient.
-    /// </summary>
-    /// <summary>
     /// La carte sous un élément cliqué, en remontant l'arbre.
     ///
     /// Tout ce qu'une souris peut toucher n'est pas un Visual. Depuis que
@@ -1657,7 +1807,7 @@ public partial class FenetreExplorateur : Window
     /// </summary>
     private async Task Ouvrir(Entree entree)
     {
-        if (entree.EstDossier)
+        if (entree.EstDossier && !SousLePanneau(entree))
         {
             await Naviguer(entree.Chemin);
             return;
@@ -1665,13 +1815,44 @@ public partial class FenetreExplorateur : Window
 
         try
         {
-            Process.Start(new ProcessStartInfo(entree.Chemin) { UseShellExecute = true });
+            // Un élément virtuel n'est pas un fichier à lancer : son
+            // « chemin » est un nom d'analyse que seul le shell sait
+            // résoudre. ShellExecute sur la forme shell: le lui remet.
+            string cible = entree.Virtuel
+                ? "shell:" + entree.Chemin
+                : entree.Chemin;
+
+            Process.Start(new ProcessStartInfo(cible) { UseShellExecute = true });
         }
         catch (Exception ex)
         {
             Chrono.Text = $"OUVERTURE REFUSÉE : {ex.GetType().Name}";
         }
     }
+
+    /// <summary>
+    /// Vrai pour un élément du panneau de configuration.
+    ///
+    /// Ces éléments se déclarent dossiers — « Pare-feu Windows Defender »
+    /// en est un — mais leur contenu n'est pas une liste : c'est une page
+    /// que la vue du shell dessine elle-même. Y naviguer ne montrera
+    /// jamais rien, quoi qu'on améliore dans l'énumération. On les rend
+    /// donc à Windows, qui sait les afficher, comme « Afficher plus
+    /// d'options » lui rend le menu.
+    ///
+    /// Test sur le CLSID du panneau dans le nom d'analyse, et non sur un
+    /// attribut : aucun attribut ne distingue une page d'un dossier.
+    /// </summary>
+    private static bool SousLePanneau(Entree entree) =>
+        entree.Virtuel
+        && (entree.Chemin.Contains("21EC2020-3AEA-1069-A2DD-08002B30309D",
+                                   StringComparison.OrdinalIgnoreCase)
+         || entree.Chemin.Contains("26EE0668-A00A-44D7-9371-BEB064C98683",
+                                   StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Vrai si ce chemin désigne un vrai dossier du disque.</summary>
+    private static bool SurDisque(string chemin) =>
+        chemin.Length > 0 && Directory.Exists(chemin);
 
     private static string Format(Entree entree)
     {

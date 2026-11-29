@@ -1014,6 +1014,20 @@ public partial class FenetreBureau : Window
     {
         if (PressePapiers.Lire() is not { } contenu)
         {
+            // Pas de chemins : le contenu vient d'une archive, d'une pièce
+            // jointe ou d'une autre machine. Le shell sait le déposer.
+            string bureau = Environment.GetFolderPath(
+                Environment.SpecialFolder.DesktopDirectory);
+
+            IntPtr fenetre = new WindowInteropHelper(this).Handle;
+
+            if (CollerShellNative.Coller(bureau, fenetre, PressePapiers.Couper()))
+            {
+                Dire("DÉPÔT REMIS AU SHELL");
+                await Lire();
+                return;
+            }
+
             // Le dire plutôt que de ne rien faire : un collage silencieux
             // laisse croire à une panne alors que le presse-papiers est
             // simplement vide de fichiers.

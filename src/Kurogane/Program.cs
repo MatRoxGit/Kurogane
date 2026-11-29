@@ -8,7 +8,7 @@ namespace Kurogane;
 
 internal static class Program
 {
-    private const string Version = "0.87.0";
+    private const string Version = "0.92.0";
 
     private static readonly IThemeModule[] Modules =
     {
@@ -541,6 +541,11 @@ internal static class Program
         using var journal = new Journal("probe-explorateur");
 
         if (args.Contains("--espace")) return ExplorateurProbe.Espace(journal);
+
+        if (args.Contains("--presse-papiers"))
+            return ExplorateurProbe.PressePapiers(journal);
+
+        if (args.Contains("--reseau")) return ReseauProbe.Executer(journal);
 
         bool commit = args.Contains("--commit");
 
@@ -1158,7 +1163,8 @@ internal static class Program
                   le shell, la clé DesktopBackground\Shell, et les
                   gestionnaires COM. Lecture seule.
 
-              probe-explorateur [--essai | --ouverture [--commit] | --espace]
+              probe-explorateur [--essai | --ouverture [--commit] | --espace
+                                 | --presse-papiers | --reseau]
                   Relève qui ouvre un dossier aujourd'hui, où c'est écrit, et
                   si le User Choice Protection Driver intercepte les
                   associations. Décide si l'explorateur Kurogane pourra un

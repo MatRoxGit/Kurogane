@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using System.Text;
 using Kurogane.Core;
 using Microsoft.Win32;
 
@@ -234,6 +236,125 @@ internal static class ExplorateurProbe
             foreach (var (nom, chemin) in enfants)
                 journal.Info($"      {nom}{(chemin.Length == 0 ? "   (sans chemin)" : "   " + chemin)}");
         }
+
+        return 0;
+    }
+
+    // ------------------------------------------------- presse-papiers
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool OpenClipboard(IntPtr fenetre);
+
+    [DllImport("user32.dll")]
+    private static extern bool CloseClipboard();
+
+    [DllImport("user32.dll")]
+    private static extern uint EnumClipboardFormats(uint precedent);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClipboardFormatName(uint format,
+        StringBuilder nom, int taille);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsClipboardFormatAvailable(uint format);
+
+    /// <summary>Les formats prédéfinis n'ont pas de nom à demander.</summary>
+    private static string NomFormat(uint format)
+    {
+        string? connu = format switch
+        {
+            1  => "CF_TEXT",
+            2  => "CF_BITMAP",
+            3  => "CF_METAFILEPICT",
+            7  => "CF_OEMTEXT",
+            8  => "CF_DIB",
+            13 => "CF_UNICODETEXT",
+            14 => "CF_ENHMETAFILE",
+            15 => "CF_HDROP",
+            16 => "CF_LOCALE",
+            17 => "CF_DIBV5",
+            _  => null,
+        };
+
+        if (connu is not null) return connu;
+
+        var tampon = new StringBuilder(260);
+
+        return GetClipboardFormatName(format, tampon, tampon.Capacity) > 0
+            ? tampon.ToString()
+            : "(sans nom)";
+    }
+
+    /// <summary>
+    /// Relève ce que le presse-papiers contient réellement — LECTURE SEULE.
+    ///
+    /// Elle répond à une question précise : pourquoi « Coller » reste gris
+    /// après une copie faite hors de la machine. L'hypothèse est qu'un
+    /// transfert entre un hôte et sa machine virtuelle ne peut pas poser de
+    /// <c>CF_HDROP</c> — le fichier n'existe sur aucun disque de l'invité —
+    /// et annonce à la place <c>FileGroupDescriptorW</c> et
+    /// <c>FileContents</c>, les fichiers virtuels, comme le fait une copie
+    /// depuis un .zip ou une pièce jointe.
+    ///
+    /// Une hypothèse ne suffit pas pour écrire du code : on énumère.
+    /// </summary>
+    internal static int PressePapiers(Journal journal)
+    {
+        journal.Info("=== presse-papiers : formats présents ===");
+
+        // Le presse-papiers appartient à tout le monde : une autre
+        // application peut le tenir. Trois tentatives valent mieux qu'un
+        // verdict faux.
+        bool ouvert = false;
+
+        for (int essai = 0; essai < 3 && !ouvert; essai++)
+        {
+            ouvert = OpenClipboard(IntPtr.Zero);
+            if (!ouvert) System.Threading.Thread.Sleep(80);
+        }
+
+        if (!ouvert)
+        {
+            journal.Warn($"presse-papiers inaccessible (erreur {Marshal.GetLastWin32Error()})");
+            return 1;
+        }
+
+        int compte = 0;
+
+        try
+        {
+            uint format = 0;
+
+            while ((format = EnumClipboardFormats(format)) != 0)
+            {
+                compte++;
+                journal.Info($"  {format,-6} {NomFormat(format)}");
+            }
+        }
+        finally
+        {
+            CloseClipboard();
+        }
+
+        if (compte == 0)
+        {
+            journal.Info("  (vide)");
+            return 0;
+        }
+
+        journal.Info("");
+        journal.Info("=== verdict ===");
+
+        bool hdrop = IsClipboardFormatAvailable(15);
+
+        journal.Info(hdrop
+            ? "CF_HDROP présent : Kurogane sait coller ceci."
+            : "CF_HDROP ABSENT : Kurogane ne sait pas coller ceci.");
+
+        if (!hdrop)
+            journal.Info("Cherche FileGroupDescriptorW et FileContents dans la "
+                       + "liste ci-dessus : leur présence confirme des fichiers "
+                       + "virtuels, à lire par flux et non par chemin.");
 
         return 0;
     }

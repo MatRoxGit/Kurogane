@@ -9,7 +9,12 @@ public sealed record Entree(
     bool EstDossier,
     long Taille,
     DateTime Modifie,
-    bool Cachee = false)
+    bool Cachee = false,
+    // Virtuel : élément de l'espace de noms sans équivalent sur le disque
+    // — une entrée du panneau de configuration, une bibliothèque. Son
+    // Chemin est alors un nom d'analyse et non un chemin de fichier : on
+    // peut y naviguer, pas le copier.
+    bool Virtuel = false)
 {
     /// <summary>Extension en minuscules, sans le point. Vide pour un dossier.</summary>
     public string Extension => EstDossier
@@ -32,17 +37,6 @@ public sealed record Racine(string Libelle, string Detail, string Chemin, string
 /// </summary>
 public sealed record Listage(IReadOnlyList<Entree> Entrees, int Erreurs, long Millisecondes);
 
-/// <summary>
-/// D'où viennent les entrées affichées.
-///
-/// Cette interface existe pour une raison précise : l'explorateur vise à
-/// terme le remplacement de celui de Windows, ce qui imposera l'espace de
-/// noms du shell en COM — « Ce PC », « Réseau », les bibliothèques ne sont
-/// pas des chemins de fichiers. Commencer par là ralentirait tout ; changer
-/// l'écran après coup coûterait une réécriture. L'interface absorbe le
-/// changement : une implémentation système de fichiers aujourd'hui, une
-/// implémentation shell ensuite, le même écran.
-/// </summary>
 /// <summary>
 /// Ce qu'on accepte de voir. Deux classes indépendantes, chacune avec sa
 /// bascule : les entrées <b>cachées</b> et les entrées <b>système</b>.
@@ -72,6 +66,17 @@ public readonly record struct Visibilite(bool Caches, bool Systeme)
         (cachee && !Caches) || (systeme && !Systeme);
 }
 
+/// <summary>
+/// D'où viennent les entrées affichées.
+///
+/// Cette interface existe pour une raison précise : l'explorateur vise à
+/// terme le remplacement de celui de Windows, ce qui imposera l'espace de
+/// noms du shell en COM — « Ce PC », « Réseau », les bibliothèques ne sont
+/// pas des chemins de fichiers. Commencer par là ralentirait tout ; changer
+/// l'écran après coup coûterait une réécriture. L'interface absorbe le
+/// changement : une implémentation système de fichiers aujourd'hui, une
+/// implémentation shell ensuite, le même écran.
+/// </summary>
 public interface ISourceNoeuds
 {
     IReadOnlyList<Racine> Racines();

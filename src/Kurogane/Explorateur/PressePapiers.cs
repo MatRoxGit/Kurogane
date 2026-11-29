@@ -20,6 +20,12 @@ internal static class PressePapiers
 {
     private const string Effet = "Preferred DropEffect";
 
+    /// <summary>
+    /// CFSTR_FILEDESCRIPTORW. Le format des fichiers sans chemin : son nom
+    /// de registre dit « group », son identifiant non.
+    /// </summary>
+    private const string Virtuels = "FileGroupDescriptorW";
+
     private const int Copie = 5;   // DROPEFFECT_COPY | DROPEFFECT_LINK
     private const int Deplacement = 2; // DROPEFFECT_MOVE
 
@@ -80,9 +86,51 @@ internal static class PressePapiers
         }
     }
 
+    /// <summary>
+    /// Copier ou couper, lu seul — sans exiger de liste de fichiers.
+    ///
+    /// Un presse-papiers venu d'une archive, d'un courriel ou d'une
+    /// machine hôte porte ce marqueur sans porter de chemin. <c>Lire</c>
+    /// renonce alors dès la première ligne et l'information serait perdue.
+    /// </summary>
+    internal static bool Couper()
+    {
+        try
+        {
+            if (Clipboard.GetData(Effet) is not MemoryStream flux
+                || flux.Length < 4)
+                return false;
+
+            var tampon = new byte[4];
+            flux.Position = 0;
+            _ = flux.Read(tampon, 0, 4);
+
+            return (BitConverter.ToInt32(tampon) & Deplacement) != 0;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Vrai s'il y a quelque chose à coller.
+    ///
+    /// Deux familles, et non une. <c>CF_HDROP</c> annonce des fichiers par
+    /// leur chemin : c'est le cas courant, et celui que Kurogane traite
+    /// lui-même. <c>FileGroupDescriptorW</c> annonce des fichiers
+    /// virtuels — un descripteur et un flux, sans chemin — et c'est ce
+    /// qu'on reçoit d'une archive, d'une pièce jointe ou d'une machine
+    /// hôte. Ne tester que le premier faisait griser « Coller » alors que
+    /// le contenu était bien là, ce qui ressemblait à une panne.
+    /// </summary>
     internal static bool Disponible()
     {
-        try { return Clipboard.ContainsFileDropList(); }
+        try
+        {
+            return Clipboard.ContainsFileDropList()
+                || Clipboard.ContainsData(Virtuels);
+        }
         catch { return false; }
     }
 }

@@ -452,9 +452,20 @@
                                     <Setter TargetName="Expander" Property="Visibility"
                                             Value="Hidden" />
                                 </Trigger>
-                                <Trigger Property="IsMouseOver" Value="True">
+                                <!-- SourceName plutôt que la propriété du
+                                     conteneur : IsMouseOver d'un TreeViewItem
+                                     est vrai dès qu'on survole un de ses
+                                     enfants, ce qui allumait toute la lignée
+                                     au-dessus du curseur. La bordure, elle,
+                                     ne couvre que sa propre ligne. -->
+                                <Trigger SourceName="Ligne" Property="IsMouseOver"
+                                         Value="True">
                                     <Setter TargetName="Ligne" Property="Background"
                                             Value="{DynamicResource Surface}" />
+                                    <Setter TargetName="Ligne" Property="BorderBrush"
+                                            Value="{DynamicResource RougeEteint}" />
+                                    <Setter Property="Foreground"
+                                            Value="{DynamicResource TexteVif}" />
                                 </Trigger>
                                 <Trigger Property="IsSelected" Value="True">
                                     <Setter TargetName="Ligne" Property="Background"
@@ -478,15 +489,29 @@
                         <Image Source="{Binding Icone}" Stretch="Uniform"
                                RenderOptions.BitmapScalingMode="HighQuality" />
                     </Border>
-                    <TextBlock Text="{Binding Libelle}" VerticalAlignment="Center"
-                               FontFamily="{DynamicResource Mono}" FontSize="11" />
-                    <TextBlock Text=" // " VerticalAlignment="Center"
-                               Foreground="{DynamicResource RougeEteint}"
-                               FontFamily="{DynamicResource Mono}" FontSize="11" />
+                    <!-- La catégorie n'est portée que quand elle apprend
+                         quelque chose : VOL, SYSTÈME, RAPIDE. Répétée sur
+                         chaque ligne d'une arborescence de dossiers, elle
+                         n'est plus qu'une colonne de bruit devant les noms
+                         qu'on cherche à lire. -->
+                    <StackPanel x:Name="Categorie" Orientation="Horizontal">
+                        <TextBlock Text="{Binding Libelle}" VerticalAlignment="Center"
+                                   FontFamily="{DynamicResource Mono}" FontSize="11" />
+                        <TextBlock Text=" // " VerticalAlignment="Center"
+                                   Foreground="{DynamicResource RougeEteint}"
+                                   FontFamily="{DynamicResource Mono}" FontSize="11" />
+                    </StackPanel>
                     <TextBlock Text="{Binding Detail}" VerticalAlignment="Center"
                                FontFamily="{DynamicResource Mono}" FontSize="11"
-                               TextTrimming="CharacterEllipsis" MaxWidth="130" />
+                               TextTrimming="CharacterEllipsis" MaxWidth="185" />
                 </StackPanel>
+
+                <HierarchicalDataTemplate.Triggers>
+                    <DataTrigger Binding="{Binding Libelle}" Value="DOSSIER">
+                        <Setter TargetName="Categorie" Property="Visibility"
+                                Value="Collapsed" />
+                    </DataTrigger>
+                </HierarchicalDataTemplate.Triggers>
             </HierarchicalDataTemplate>
 
             <Style x:Key="CarteItem" TargetType="ListBoxItem">
@@ -766,13 +791,19 @@
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
 
-                        <TextBlock x:Name="TitreRapide" Grid.Row="0"
-                                   Margin="18,16,0,10"
-                                   Style="{StaticResource Etiquette}">
-                            <Run Text="ACCÈS RAPIDE" />
-                            <Run Text=" // " Foreground="{DynamicResource Rouge}" />
-                            <Run Text="ÉPINGLÉS" />
-                        </TextBlock>
+                        <Border x:Name="TitreRapide" Grid.Row="0"
+                                Margin="12,16,12,10" Padding="8,3,0,4"
+                                BorderBrush="{DynamicResource Rouge}"
+                                BorderThickness="2,0,0,0"
+                                Background="{DynamicResource Surface}">
+                            <TextBlock Style="{StaticResource Etiquette}"
+                                       Foreground="{DynamicResource TexteVif}">
+                                <Run Text="ACCÈS RAPIDE" />
+                                <Run Text=" // " Foreground="{DynamicResource Rouge}" />
+                                <Run Text="ÉPINGLÉS"
+                                     Foreground="{DynamicResource TexteEteint}" />
+                            </TextBlock>
+                        </Border>
 
                         <TreeView x:Name="ArbreRapide" Grid.Row="1"
                                   MaxHeight="260"
@@ -782,13 +813,19 @@
                                   ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                   VirtualizingPanel.IsVirtualizing="True" />
 
-                        <TextBlock x:Name="TitreSysteme" Grid.Row="2"
-                                   Margin="18,18,0,10"
-                                   Style="{StaticResource Etiquette}">
-                            <Run Text="NOEUDS SYSTÈME" />
-                            <Run Text=" // " Foreground="{DynamicResource Rouge}" />
-                            <Run Text="MONTÉS" />
-                        </TextBlock>
+                        <Border x:Name="TitreSysteme" Grid.Row="2"
+                                Margin="12,18,12,10" Padding="8,3,0,4"
+                                BorderBrush="{DynamicResource Rouge}"
+                                BorderThickness="2,0,0,0"
+                                Background="{DynamicResource Surface}">
+                            <TextBlock Style="{StaticResource Etiquette}"
+                                       Foreground="{DynamicResource TexteVif}">
+                                <Run Text="NOEUDS SYSTÈME" />
+                                <Run Text=" // " Foreground="{DynamicResource Rouge}" />
+                                <Run Text="MONTÉS"
+                                     Foreground="{DynamicResource TexteEteint}" />
+                            </TextBlock>
+                        </Border>
 
                         <TreeView x:Name="Arbre" Grid.Row="3"
                                   Background="Transparent" BorderThickness="0"

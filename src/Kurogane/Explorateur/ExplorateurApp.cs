@@ -23,7 +23,7 @@ public static class ExplorateurApp
         else
             journal.Warn("aucun thème fourni : les cartes seront sans icônes");
 
-        var source = new SourceFichiers();
+        var source = new SourceHybride();
 
         string chemin = Resoudre(journal, depart);
         journal.Info($"départ : {chemin}");
@@ -104,10 +104,23 @@ public static class ExplorateurApp
 
         if (demande is null) return profil;
 
+        // Un nœud de l'espace de noms n'est pas un chemin : « Ce PC » ou
+        // la corbeille ne passeraient jamais le test d'existence, et le
+        // repli sur le profil les rendrait inaccessibles.
+        if (!demande.Contains(Path.DirectorySeparatorChar)
+            && Kurogane.Native.EspaceNomsNative.Element(demande) is not null)
+            return demande;
+
         try
         {
             string complet = Path.GetFullPath(demande);
             if (Directory.Exists(complet)) return complet;
+
+            // Un chemin absent peut encore être un élément du shell —
+            // « ::{CLSID} » en est un, et il ressemble à tout sauf à un
+            // dossier.
+            if (Kurogane.Native.EspaceNomsNative.Element(demande) is not null)
+                return demande;
 
             journal.Warn($"dossier introuvable : {complet}");
         }
