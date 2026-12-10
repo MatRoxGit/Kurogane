@@ -36,6 +36,28 @@ public sealed class ExplorateurDefautModule : IThemeModule
     private const string Racine = @"Software\Classes\Directory\shell";
     private const string Verbe = "kurogane";
 
+    /// <summary>
+    /// Les nœuds de l'espace de noms à désigner en plus des dossiers.
+    ///
+    /// Même structure que <c>Directory</c>, sur le <c>shell</c> de leur
+    /// CLSID : la sonde du 29 novembre a relevé que « Ce PC » y déclare
+    /// déjà <c>none</c> en HKLM, exactement comme un dossier, et que les
+    /// autres n'ont pas de clé du tout. HKCU prime, donc une désignation
+    /// y suffit sans élévation.
+    ///
+    /// La commande porte le nom d'analyse en dur plutôt que <c>%1</c> :
+    /// ces nœuds n'ont pas de chemin de fichier, et ce que le shell
+    /// substituerait à <c>%1</c> n'est pas garanti. Chaque clé ne vaut
+    /// que pour son nœud, donc rien n'est perdu à l'écrire.
+    /// </summary>
+    private static readonly (string Nom, string Clsid)[] Noeuds =
+    {
+        ("Ce PC",          "{20D04FE0-3AEA-1069-A2D8-08002B30309D}"),
+        ("Corbeille",      "{645FF040-5081-101B-9F08-00AA002F954E}"),
+        ("Réseau",         "{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}"),
+        ("Bibliothèques",  "{031E4825-7B94-4DC3-B131-E946B44C8DD5}"),
+    };
+
     public string Name => "explorateur-defaut";
     public int Level => 1;
 
@@ -74,6 +96,40 @@ public sealed class ExplorateurDefautModule : IThemeModule
             Name = "", Kind = RegistryValueKind.String, NewValue = commande,
             Description = "Commande appelée par le shell",
         };
+
+        foreach (var (nom, clsid) in Noeuds)
+        {
+            string racine = $@"Software\Classes\CLSID\{clsid}\shell";
+            string analyse = $"::{clsid}";
+
+            string appel = theme.SourcePath.Length > 0
+                ? $"\"{exe}\" explorateur \"{analyse}\" --theme \"{theme.SourcePath}\""
+                : $"\"{exe}\" explorateur \"{analyse}\"";
+
+            yield return new RegistryChange
+            {
+                Module = Name, Hive = RegistryHive.CurrentUser, SubKey = racine,
+                Name = "", Kind = RegistryValueKind.String, NewValue = Verbe,
+                Description = $"Verbe par défaut de « {nom} » : kurogane",
+            };
+
+            yield return new RegistryChange
+            {
+                Module = Name, Hive = RegistryHive.CurrentUser,
+                SubKey = $@"{racine}\{Verbe}",
+                Name = "", Kind = RegistryValueKind.String,
+                NewValue = $"Ouvrir {nom} avec Kurogane",
+                Description = $"Libellé du verbe sur « {nom} »",
+            };
+
+            yield return new RegistryChange
+            {
+                Module = Name, Hive = RegistryHive.CurrentUser,
+                SubKey = $@"{racine}\{Verbe}\command",
+                Name = "", Kind = RegistryValueKind.String, NewValue = appel,
+                Description = $"Commande d'ouverture de « {nom} »",
+            };
+        }
     }
 
     /// <summary>
@@ -110,6 +166,7 @@ public sealed class ExplorateurDefautModule : IThemeModule
                        + "à chaque ouverture. Publier avec build.ps1 le supprime.");
 
         journal.Info("Le double-clic sur un dossier ouvre l'explorateur Kurogane.");
+        journal.Info("Ce PC, la corbeille, le réseau et les bibliothèques aussi.");
         journal.Info("Win+E reste à l'Explorateur : il passe par une autre clé,");
         journal.Info("et la stratégie qui la visait n'a rien donné.");
         journal.Blank();

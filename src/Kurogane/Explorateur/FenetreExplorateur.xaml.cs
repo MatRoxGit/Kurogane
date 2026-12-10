@@ -109,13 +109,9 @@ public partial class FenetreExplorateur : Window
             bouton.Checked += (_, _) => { _critere = choisi; Appliquer(); Ordonnancer(); };
         }
 
-        BtnSens.Click += (_, _) =>
-        {
-            _croissant = !_croissant;
-            BtnSens.Content = _croissant ? "▲" : "▼";
-            Appliquer();
-            Ordonnancer();
-        };
+        BtnSens.Click += (_, _) => Inverser();
+
+        Tetes();
 
         // Un clic n'importe où dans la boîte donne le focus au champ, pas
         // seulement sur les quelques pixels qu'occupe le texte.
@@ -223,6 +219,20 @@ public partial class FenetreExplorateur : Window
 
         VoirCaches.Click  += async (_, _) => await Revoir();
         VoirSysteme.Click += async (_, _) => await Revoir();
+
+        VueListe.Click += (_, _) => AppliquerVue();
+
+        PoigneeType.DragDelta += (_, e) => LargeurType = Tirer(LargeurType, e.HorizontalChange);
+        PoigneeDate.DragDelta += (_, e) => LargeurDate = Tirer(LargeurDate, e.HorizontalChange);
+
+        // Ctrl + molette grossit, comme partout ailleurs.
+        Cartes.PreviewMouseWheel += (_, e) =>
+        {
+            if ((Keyboard.Modifiers & ModifierKeys.Control) == 0) return;
+
+            e.Handled = true;
+            Agrandir(e.Delta > 0 ? 0.1 : -0.1);
+        };
 
         Actions();
         RemplirRacines();
@@ -391,6 +401,86 @@ public partial class FenetreExplorateur : Window
         MenuColler.IsEnabled = CourantReel is not null && PressePapiers.Disponible();
         MenuRenommer.IsEnabled = un && reel;
         MenuNouveauDossier.IsEnabled = CourantReel is not null;
+    }
+
+    /// <summary>Inverse le sens du tri.</summary>
+    private void Inverser()
+    {
+        _croissant = !_croissant;
+        BtnSens.Content = _croissant ? "▲" : "▼";
+        Appliquer();
+        Ordonnancer();
+    }
+
+    /// <summary>
+    /// Les en-têtes du mode liste font deux choses : un clic trie, un
+    /// glissement échange TYPE et DATE.
+    ///
+    /// Les deux gestes partent du même bouton, donc c'est la distance
+    /// parcourue qui les sépare — en deçà d'un seuil, c'est un clic. Même
+    /// règle que le lasso, qui distingue déjà une sélection d'un clic de
+    /// la même façon.
+    /// </summary>
+    private void Tetes()
+    {
+        Tete(TeteNom,  TriNom,  mobile: false);
+        Tete(TeteType, TriType, mobile: true);
+        Tete(TeteDate, TriDate, mobile: true);
+    }
+
+    private const double SeuilTete = 40;
+
+    private void Tete(Border tete, RadioButton critere, bool mobile)
+    {
+        double depart = 0;
+        bool pris = false;
+        bool tire = false;
+
+        tete.MouseLeftButtonDown += (_, e) =>
+        {
+            depart = e.GetPosition(EnTeteListe).X;
+            pris = true;
+            tire = false;
+            tete.CaptureMouse();
+        };
+
+        tete.MouseMove += (_, e) =>
+        {
+            if (!pris || !mobile || tire) return;
+
+            if (Math.Abs(e.GetPosition(EnTeteListe).X - depart) < SeuilTete) return;
+
+            tire = true;
+            Echanger();
+        };
+
+        tete.MouseLeftButtonUp += (_, _) =>
+        {
+            tete.ReleaseMouseCapture();
+
+            if (pris && !tire)
+            {
+                if (critere.IsChecked == true) Inverser();
+                else critere.IsChecked = true;
+            }
+
+            pris = false;
+        };
+    }
+
+    /// <summary>
+    /// Échange les deux colonnes mobiles.
+    ///
+    /// Les largeurs sont échangées avec elles : une colonne déplacée
+    /// garde la sienne, sinon l'échange ressemblerait à un
+    /// redimensionnement. Les poignées, elles, appartiennent à
+    /// l'emplacement et non au champ — c'est le bord qu'on tire, pas la
+    /// donnée.
+    /// </summary>
+    private void Echanger()
+    {
+        (ColonneType, ColonneDate) = (ColonneDate, ColonneType);
+        (LargeurType, LargeurDate) = (LargeurDate, LargeurType);
     }
 
     private void Premier(Action<string> action)
@@ -1513,6 +1603,142 @@ public partial class FenetreExplorateur : Window
         set => SetValue(MotifProperty, value);
     }
 
+    /// <summary>
+    /// Vrai en mode liste. Propriété de dépendance parce que le panneau de
+    /// cartes s'y lie depuis son gabarit : il n'existe pas tant que la
+    /// liste n'a pas été construite, et rien ne permet de lui écrire
+    /// directement.
+    /// </summary>
+    public static readonly DependencyProperty ModeListeProperty =
+        DependencyProperty.Register(nameof(ModeListe), typeof(bool),
+                                    typeof(FenetreExplorateur),
+                                    new PropertyMetadata(false));
+
+    public bool ModeListe
+    {
+        get => (bool)GetValue(ModeListeProperty);
+        set => SetValue(ModeListeProperty, value);
+    }
+
+    /// <summary>
+    /// Largeur des colonnes TYPE et DATE en mode liste.
+    ///
+    /// Elles vivent sur la fenêtre parce que deux arbres visuels doivent
+    /// s'accorder : l'en-tête, où la poignée est tirée, et chaque ligne,
+    /// qui n'a aucun moyen de voir l'en-tête depuis son gabarit. Une
+    /// propriété commune est le seul point où les deux peuvent se
+    /// rejoindre.
+    /// </summary>
+    public static readonly DependencyProperty LargeurTypeProperty =
+        DependencyProperty.Register(nameof(LargeurType), typeof(GridLength),
+                                    typeof(FenetreExplorateur),
+                                    new PropertyMetadata(new GridLength(140)));
+
+    public GridLength LargeurType
+    {
+        get => (GridLength)GetValue(LargeurTypeProperty);
+        set => SetValue(LargeurTypeProperty, value);
+    }
+
+    public static readonly DependencyProperty LargeurDateProperty =
+        DependencyProperty.Register(nameof(LargeurDate), typeof(GridLength),
+                                    typeof(FenetreExplorateur),
+                                    new PropertyMetadata(new GridLength(96)));
+
+    public GridLength LargeurDate
+    {
+        get => (GridLength)GetValue(LargeurDateProperty);
+        set => SetValue(LargeurDateProperty, value);
+    }
+
+    /// <summary>
+    /// Emplacement des deux colonnes mobiles dans la grille.
+    ///
+    /// Trois est la première des deux fentes, cinq la seconde ; les
+    /// impaires, parce que les paires portent les poignées. Les échanger
+    /// suffit à inverser TYPE et DATE partout, en-tête et lignes
+    /// comprises, puisque les deux s'y lient.
+    /// </summary>
+    public static readonly DependencyProperty ColonneTypeProperty =
+        DependencyProperty.Register(nameof(ColonneType), typeof(int),
+                                    typeof(FenetreExplorateur),
+                                    new PropertyMetadata(3));
+
+    public int ColonneType
+    {
+        get => (int)GetValue(ColonneTypeProperty);
+        set => SetValue(ColonneTypeProperty, value);
+    }
+
+    public static readonly DependencyProperty ColonneDateProperty =
+        DependencyProperty.Register(nameof(ColonneDate), typeof(int),
+                                    typeof(FenetreExplorateur),
+                                    new PropertyMetadata(5));
+
+    public int ColonneDate
+    {
+        get => (int)GetValue(ColonneDateProperty);
+        set => SetValue(ColonneDateProperty, value);
+    }
+
+    /// <summary>
+    /// Facteur de grossissement de la zone de contenu.
+    ///
+    /// Transformation de mise en page et non de rendu : le texte est
+    /// redessiné à sa taille réelle plutôt qu'agrandi comme une image, et
+    /// la virtualisation continue de mesurer en cellules entières.
+    /// </summary>
+    public static readonly DependencyProperty ZoomProperty =
+        DependencyProperty.Register(nameof(Zoom), typeof(double),
+                                    typeof(FenetreExplorateur),
+                                    new PropertyMetadata(1.0, SurZoom));
+
+    public double Zoom
+    {
+        get => (double)GetValue(ZoomProperty);
+        set => SetValue(ZoomProperty, value);
+    }
+
+    private static void SurZoom(DependencyObject source, DependencyPropertyChangedEventArgs e)
+    {
+        // La fenêtre n'est pas encore montée au premier passage : le
+        // gabarit n'a pas donné ses enfants.
+        if (source is FenetreExplorateur fenetre && fenetre.Facteur is not null)
+            fenetre.Facteur.Text = $"{(double)e.NewValue * 100:0} %";
+    }
+
+    private void Agrandir(double pas) =>
+        Zoom = Math.Clamp(Zoom + pas, 0.8, 2.0);
+
+    /// <summary>
+    /// Applique le mode d'affichage : le gabarit du conteneur et la
+    /// géométrie du panneau.
+    ///
+    /// La sélection survit au changement — elle vit dans la liste, pas
+    /// dans les conteneurs, que le changement de gabarit fait régénérer.
+    /// </summary>
+    /// <summary>
+    /// Nouvelle largeur d'une colonne après un geste sur sa poignée.
+    ///
+    /// La poignée est au bord GAUCHE de sa colonne : tirer vers la gauche
+    /// l'élargit. Seule cette colonne change — le nom, resté en étoile,
+    /// absorbe la différence. C'est le geste de l'Explorateur, et la
+    /// seule façon qu'une colonne grandisse sans qu'une autre rétrécisse.
+    /// </summary>
+    private static GridLength Tirer(GridLength actuelle, double deplacement) =>
+        new(Math.Clamp(actuelle.Value - deplacement, 60, 600));
+
+    private void AppliquerVue()
+    {
+        ModeListe = VueListe.IsChecked == true;
+
+        Cartes.ItemContainerStyle =
+            (Style)FindResource(ModeListe ? "LigneItem" : "CarteItem");
+
+        EnTeteListe.Visibility = ModeListe ? Visibility.Visible
+                                           : Visibility.Collapsed;
+    }
+
     private void Appliquer()
     {
         string motif = Filtre.Text.Trim();
@@ -1616,6 +1842,14 @@ public partial class FenetreExplorateur : Window
         if (touche == Key.F5) { e.Handled = true; await Rafraichir(); return; }
 
         if (touche == Key.F2) { e.Handled = true; RenommerSelection(); return; }
+
+        if (ctrl && touche == Key.L)
+        {
+            e.Handled = true;
+            VueListe.IsChecked = VueListe.IsChecked != true;
+            AppliquerVue();
+            return;
+        }
 
         if (ctrl && touche == Key.H)
         {

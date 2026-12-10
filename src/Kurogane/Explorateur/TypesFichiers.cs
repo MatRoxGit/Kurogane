@@ -104,14 +104,55 @@ internal static class TypesFichiers
         return table;
     }
 
+    /// <summary>
+    /// Les nœuds de l'espace de noms, reconnus à leur CLSID.
+    ///
+    /// Un élément du shell n'a ni extension ni, le plus souvent, de
+    /// chemin : le typage par extension ne peut rien en dire, et tout
+    /// tombait sur l'icône de dossier. Le CLSID est le seul identifiant
+    /// stable qu'il porte, et il est présent dans son nom d'analyse.
+    /// </summary>
+    private static readonly (string Clsid, string Icone)[] NoeudsConnus =
+    {
+        ("20D04FE0-3AEA-1069-A2D8-08002B30309D", "ce-pc"),
+        ("645FF040-5081-101B-9F08-00AA002F954E", "corbeille-vide"),
+        ("F02C1A0D-BE21-4350-88B0-7367FC96EF3C", "reseau"),
+        ("031E4825-7B94-4DC3-B131-E946B44C8DD5", "bibliotheque"),
+        ("21EC2020-3AEA-1069-A2DD-08002B30309D", "parametres"),
+        ("26EE0668-A00A-44D7-9371-BEB064C98683", "parametres"),
+        ("5399E694-6CE5-4D6C-8FCE-1D8870FDCBA0", "parametres"),
+        ("59031A47-3F72-44A7-89C5-5595FE6B30EE", "utilisateur"),
+    };
+
     /// <summary>Nom de base de l'icône, sans extension de fichier.</summary>
     internal static string Pour(Entree entree)
     {
+        // La racine d'un lecteur est un dossier au sens du système, mais
+        // pas à l'œil : sous « Ce PC », six dossiers identiques ne disent
+        // pas lequel est le disque dur et lequel la clé USB.
+        if (Lecteur(entree.Chemin)) return "lecteur";
+
+        if (entree.Virtuel && Noeud(entree.Chemin) is { } propre) return propre;
+
         if (entree.EstDossier) return Dossier;
 
         string ext = entree.Extension;
 
         return ext.Length > 0 && Table.TryGetValue(ext, out var icone) ? icone : Generique;
+    }
+
+    /// <summary>Vrai pour « C:\ » et consorts, pas pour « C:\Windows ».</summary>
+    private static bool Lecteur(string chemin) =>
+        chemin.Length == 3 && char.IsLetter(chemin[0])
+        && chemin[1] == ':' && (chemin[2] == '\\' || chemin[2] == '/');
+
+    private static string? Noeud(string analyse)
+    {
+        foreach (var (clsid, icone) in NoeudsConnus)
+            if (analyse.Contains(clsid, StringComparison.OrdinalIgnoreCase))
+                return icone;
+
+        return null;
     }
 
     /// <summary>Nombre d'extensions reconnues — utile au journal.</summary>
@@ -122,5 +163,10 @@ internal static class TypesFichiers
     /// compris. Sert à la sonde du pack, qui vérifie qu'ils existent tous.
     /// </summary>
     internal static IEnumerable<string> Noms() =>
-        Familles.Select(f => f.Icone).Append(Generique).Append(Dossier).Distinct();
+        Familles.Select(f => f.Icone)
+                .Concat(NoeudsConnus.Select(n => n.Icone))
+                .Append("lecteur")
+                .Append(Generique)
+                .Append(Dossier)
+                .Distinct();
 }

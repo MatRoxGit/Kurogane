@@ -611,6 +611,181 @@
                 </Setter>
             </Style>
 
+
+            <!-- Curseur de grossissement. Gabarit propre plutôt que le
+                 Slider de WPF, dont les boutons de piste et le chrome
+                 n'ont rien à voir avec cette fenêtre. -->
+            <Style x:Key="Grossissement" TargetType="Slider">
+                <Setter Property="Minimum" Value="0.8" />
+                <Setter Property="Maximum" Value="2.0" />
+                <Setter Property="SmallChange" Value="0.05" />
+                <Setter Property="LargeChange" Value="0.1" />
+                <Setter Property="Width" Value="96" />
+                <Setter Property="Focusable" Value="False" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Slider">
+                            <Grid Height="18" Background="Transparent"
+                                  VerticalAlignment="Center">
+                                <Rectangle Height="2" VerticalAlignment="Center"
+                                           Fill="{DynamicResource Soudure}" />
+                                <Track x:Name="PART_Track">
+                                    <Track.Thumb>
+                                        <Thumb Width="7" Height="14" Cursor="Hand">
+                                            <Thumb.Template>
+                                                <ControlTemplate TargetType="Thumb">
+                                                    <Rectangle
+                                                        Fill="{DynamicResource Rouge}" />
+                                                </ControlTemplate>
+                                            </Thumb.Template>
+                                        </Thumb>
+                                    </Track.Thumb>
+                                </Track>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- Poignée de colonne. Un Thumb et non un GridSplitter :
+                 le splitter impose sa propre règle — il prend la largeur
+                 au voisin immédiat — et tirer le bord de DATE rétrécissait
+                 TYPE. Ce n'est pas ce qu'on attend d'un bord de colonne.
+                 Le Thumb ne fait que rapporter le geste ; c'est la fenêtre
+                 qui décide quoi élargir, et le nom qui absorbe. -->
+            <Style x:Key="PoigneeColonne" TargetType="Thumb">
+                <Setter Property="Cursor" Value="SizeWE" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Thumb">
+                            <Border x:Name="Filet" Background="Transparent"
+                                    Padding="2,0">
+                                <Rectangle Width="1"
+                                           Fill="{DynamicResource Soudure}" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Filet" Property="Background"
+                                            Value="{DynamicResource Rouge}" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- Le même contenu que la carte, mis en colonnes.
+                 Deux gabarits plutôt qu'un seul paramétré : une carte et
+                 une ligne ne diffèrent pas par une marge, elles ne placent
+                 pas les mêmes choses aux mêmes endroits. Un gabarit unique
+                 truffé de déclencheurs serait illisible et plus fragile
+                 que deux gabarits courts. -->
+            <Style x:Key="LigneItem" TargetType="ListBoxItem">
+                <Setter Property="Margin" Value="0" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ListBoxItem">
+                            <Border x:Name="Coque" Height="26" Margin="0,0,0,2"
+                                    Padding="12,0,0,0" Cursor="Hand"
+                                    Background="Transparent"
+                                    BorderBrush="Transparent"
+                                    BorderThickness="2,0,0,0"
+                                    ToolTip="{Binding Chemin}">
+                                <Grid>
+                                    <!-- Mêmes colonnes que l'en-tête, aux
+                                         gouttières des poignées près. -->
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="30" />
+                                        <ColumnDefinition Width="*" MinWidth="120" />
+                                        <ColumnDefinition Width="5" />
+                                        <ColumnDefinition
+                                            Width="{Binding LargeurType,
+                                                RelativeSource={RelativeSource
+                                                    AncestorType={x:Type Window}}}" />
+                                        <ColumnDefinition Width="5" />
+                                        <ColumnDefinition
+                                            Width="{Binding LargeurDate,
+                                                RelativeSource={RelativeSource
+                                                    AncestorType={x:Type Window}}}" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <Image Grid.Column="0" Source="{Binding Icone}"
+                                           Width="18" Height="18" Margin="0,0,12,0"
+                                           VerticalAlignment="Center" Stretch="Uniform"
+                                           RenderOptions.BitmapScalingMode="HighQuality" />
+
+                                    <Grid Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock x:Name="Etiquette"
+                                                   HorizontalAlignment="Left"
+                                                   k:Surlignage.Source="{Binding Nom}"
+                                                   k:Surlignage.Motif="{Binding Motif,
+                                                       RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                                   Foreground="{DynamicResource TexteVif}"
+                                                   FontFamily="{DynamicResource Mono}"
+                                                   FontSize="11"
+                                                   TextTrimming="CharacterEllipsis" />
+
+                                        <TextBox x:Name="Edition" Width="260"
+                                                 HorizontalAlignment="Left"
+                                                 Visibility="Collapsed"
+                                                 Style="{StaticResource ChampNu}"
+                                                 Text="{Binding Saisie,
+                                                        UpdateSourceTrigger=PropertyChanged}" />
+                                    </Grid>
+
+                                    <TextBlock Text="{Binding Meta}" Margin="8,0,0,0"
+                                               Grid.Column="{Binding ColonneType,
+                                                   RelativeSource={RelativeSource
+                                                       AncestorType={x:Type Window}}}"
+                                               VerticalAlignment="Center"
+                                               Foreground="{DynamicResource TexteVif}"
+                                               FontFamily="{DynamicResource Mono}"
+                                               FontSize="10.5"
+                                               TextTrimming="CharacterEllipsis" />
+
+                                    <TextBlock Text="{Binding Date}" Margin="8,0,0,0"
+                                               Grid.Column="{Binding ColonneDate,
+                                                   RelativeSource={RelativeSource
+                                                       AncestorType={x:Type Window}}}"
+                                               VerticalAlignment="Center"
+                                               Foreground="{DynamicResource TexteVif}"
+                                               FontFamily="{DynamicResource Mono}"
+                                               FontSize="10.5" />
+                                </Grid>
+                            </Border>
+
+                            <ControlTemplate.Triggers>
+                                <DataTrigger Value="True" Binding="{Binding Attenue}">
+                                    <Setter TargetName="Coque" Property="Opacity" Value="0.5" />
+                                </DataTrigger>
+                                <DataTrigger Value="True" Binding="{Binding EnEdition}">
+                                    <Setter TargetName="Etiquette" Property="Visibility"
+                                            Value="Collapsed" />
+                                    <Setter TargetName="Edition" Property="Visibility"
+                                            Value="Visible" />
+                                    <Setter TargetName="Coque" Property="BorderBrush"
+                                            Value="{DynamicResource Ambre}" />
+                                </DataTrigger>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Coque" Property="Background"
+                                            Value="{DynamicResource Surface}" />
+                                    <Setter TargetName="Coque" Property="BorderBrush"
+                                            Value="{DynamicResource RougeEteint}" />
+                                </Trigger>
+                                <Trigger Property="IsSelected" Value="True">
+                                    <Setter TargetName="Coque" Property="Background"
+                                            Value="{DynamicResource Soudure}" />
+                                    <Setter TargetName="Coque" Property="BorderBrush"
+                                            Value="{DynamicResource Rouge}" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
         </ResourceDictionary>
     </Window.Resources>
 
@@ -879,6 +1054,11 @@
 
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
                                         VerticalAlignment="Center">
+                                <ToggleButton x:Name="VueListe"
+                                              Style="{StaticResource BoutonBascule}"
+                                              Content="LISTE" Margin="0,0,16,0"
+                                              ToolTip="Mosaïque ou liste (Ctrl+L)" />
+
                                 <TextBlock x:Name="Ordre" Style="{StaticResource Etiquette}"
                                            Text="A → Z" Margin="0,0,12,0" />
                                 <Button x:Name="BtnSens" Style="{StaticResource BoutonNav}"
@@ -889,8 +1069,106 @@
                         </Grid>
                     </Border>
 
+                    <!-- Le grossissement porte sur l'en-tête ET sur la
+                         liste, sinon les colonnes cesseraient de tomber en
+                         face. Une transformation de MISE EN PAGE et non de
+                         rendu : le texte est alors dessiné à sa taille
+                         réelle, net, au lieu d'être une image agrandie. -->
                     <Grid Grid.Row="1">
-                    <ListBox x:Name="Cartes"
+                        <Grid.LayoutTransform>
+                            <ScaleTransform
+                                ScaleX="{Binding Zoom, RelativeSource={RelativeSource
+                                    AncestorType={x:Type Window}}}"
+                                ScaleY="{Binding Zoom, RelativeSource={RelativeSource
+                                    AncestorType={x:Type Window}}}" />
+                        </Grid.LayoutTransform>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <!-- En-tête du mode liste. Il porte les largeurs :
+                             les lignes s'y lient, de sorte qu'une poignée
+                             tirée ici déplace la colonne partout. Sans
+                             en-tête il n'y aurait rien à saisir, et sans
+                             largeur partagée les lignes ignoreraient le
+                             geste. -->
+                        <Grid x:Name="EnTeteListe" Grid.Row="0"
+                              Height="22" Margin="14,0,14,4"
+                              Visibility="Collapsed"
+                              Background="{DynamicResource Creux}">
+                            <!-- Chaque poignée occupe SA colonne, et pousse
+                                 celle de gauche et celle de droite. La
+                                 première version les posait à cheval sur le
+                                 bord de la colonne suivante, en
+                                 PreviousAndCurrent : la poignée de DATE
+                                 touchait alors deux colonnes toutes deux
+                                 liées à la fenêtre, et l'écriture de l'une
+                                 défaisait celle de l'autre. Elle ne bougeait
+                                 pas. Celle de TYPE marchait, parce que sa
+                                 voisine de gauche — le nom — n'est liée à
+                                 rien. -->
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="42" />
+                                <ColumnDefinition Width="*" MinWidth="120" />
+                                <ColumnDefinition Width="5" />
+                                <ColumnDefinition x:Name="ColType" MinWidth="60"
+                                    Width="{Binding LargeurType, Mode=TwoWay,
+                                        RelativeSource={RelativeSource
+                                            AncestorType={x:Type Window}}}" />
+                                <ColumnDefinition Width="5" />
+                                <ColumnDefinition x:Name="ColDate" MinWidth="60"
+                                    Width="{Binding LargeurDate, Mode=TwoWay,
+                                        RelativeSource={RelativeSource
+                                            AncestorType={x:Type Window}}}" />
+                                <ColumnDefinition
+                                    Width="{x:Static SystemParameters.VerticalScrollBarWidth}" />
+                            </Grid.ColumnDefinitions>
+
+                            <!-- Chaque en-tête est une surface et non un
+                                 simple texte : un clic doit porter sur toute
+                                 la colonne, pas sur les quelques pixels des
+                                 lettres. -->
+                            <Border x:Name="TeteNom" Grid.Column="1"
+                                    Background="Transparent" Cursor="Hand">
+                                <TextBlock Text="NOM" VerticalAlignment="Center"
+                                           Style="{StaticResource Etiquette}" />
+                            </Border>
+
+                            <Border x:Name="TeteType" Background="Transparent"
+                                    Cursor="Hand" Padding="8,0,0,0"
+                                    Grid.Column="{Binding ColonneType,
+                                        RelativeSource={RelativeSource
+                                            AncestorType={x:Type Window}}}">
+                                <TextBlock Text="TYPE" VerticalAlignment="Center"
+                                           Style="{StaticResource Etiquette}" />
+                            </Border>
+
+                            <Border x:Name="TeteDate" Background="Transparent"
+                                    Cursor="Hand" Padding="8,0,0,0"
+                                    Grid.Column="{Binding ColonneDate,
+                                        RelativeSource={RelativeSource
+                                            AncestorType={x:Type Window}}}">
+                                <TextBlock Text="DATE" VerticalAlignment="Center"
+                                           Style="{StaticResource Etiquette}" />
+                            </Border>
+
+                            <Thumb x:Name="PoigneeType" Grid.Column="2"
+                                   Style="{StaticResource PoigneeColonne}"
+                                   ToolTip="Largeur de colonne" />
+
+                            <Thumb x:Name="PoigneeDate" Grid.Column="4"
+                                   Style="{StaticResource PoigneeColonne}"
+                                   ToolTip="Largeur de colonne" />
+
+                            <!-- La liste defile sous un ascenseur ; sans
+                                 cette reserve, l'en-tete serait plus large
+                                 que les lignes et les colonnes ne
+                                 tomberaient pas en face. -->
+                            <Rectangle Grid.Column="6" Fill="Transparent" />
+                        </Grid>
+
+                    <ListBox x:Name="Cartes" Grid.Row="1"
                              Background="Transparent" BorderThickness="0"
                              Foreground="{DynamicResource TexteVif}"
                              SelectionMode="Extended"
@@ -940,7 +1218,11 @@
 
                         <ListBox.ItemsPanel>
                             <ItemsPanelTemplate>
-                                <k:PanneauCartes LargeurCarte="246" HauteurCarte="72" />
+                                <k:PanneauCartes LargeurCarte="246" HauteurCarte="72"
+                                                 HauteurLigne="28"
+                                                 Etirer="{Binding ModeListe,
+                                                     RelativeSource={RelativeSource
+                                                         AncestorType={x:Type Window}}}" />
                             </ItemsPanelTemplate>
                         </ListBox.ItemsPanel>
                         <ListBox.Template>
@@ -991,6 +1273,21 @@
 
                 <StackPanel Orientation="Horizontal" Margin="14,0"
                             HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource Etiquette}" Text="ZOOM"
+                               Margin="0,0,10,0" />
+                    <Slider x:Name="Grossir" Style="{StaticResource Grossissement}"
+                            VerticalAlignment="Center"
+                            ToolTip="Grossissement — Ctrl + molette"
+                            Value="{Binding Zoom, Mode=TwoWay,
+                                RelativeSource={RelativeSource
+                                    AncestorType={x:Type Window}}}" />
+                    <TextBlock x:Name="Facteur" Style="{StaticResource Etiquette}"
+                               Text="100 %" Width="44" TextAlignment="Right"
+                               Foreground="{DynamicResource TexteVif}"
+                               Margin="8,0,0,0" />
+                    <Rectangle Width="1" Height="12" Fill="{DynamicResource Soudure}"
+                               Margin="14,0" />
+
                     <TextBlock Style="{StaticResource Etiquette}" Text="DWM" />
                     <TextBlock Style="{StaticResource Separateur}" FontSize="10" />
                     <TextBlock Style="{StaticResource Etiquette}" Text="SYNC"

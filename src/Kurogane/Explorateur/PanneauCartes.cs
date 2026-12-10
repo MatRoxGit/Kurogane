@@ -39,7 +39,42 @@ public sealed class PanneauCartes : VirtualizingPanel, IScrollInfo
         set => SetValue(HauteurCarteProperty, value);
     }
 
+    public static readonly DependencyProperty EtirerProperty =
+        DependencyProperty.Register(nameof(Etirer), typeof(bool), typeof(PanneauCartes),
+            new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsMeasure));
+
+    public static readonly DependencyProperty HauteurLigneProperty =
+        DependencyProperty.Register(nameof(HauteurLigne), typeof(double), typeof(PanneauCartes),
+            new FrameworkPropertyMetadata(28.0, FrameworkPropertyMetadataOptions.AffectsMeasure));
+
+    /// <summary>
+    /// Mode liste : une seule colonne, étirée sur toute la largeur.
+    ///
+    /// Le panneau garde la main sur la géométrie plutôt que de laisser
+    /// l'élément se dimensionner : la virtualisation suppose des cellules
+    /// de taille connue d'avance, sans quoi il faudrait mesurer les mille
+    /// entrées d'un dossier pour savoir où commence la millième.
+    /// </summary>
+    public bool Etirer
+    {
+        get => (bool)GetValue(EtirerProperty);
+        set => SetValue(EtirerProperty, value);
+    }
+
+    /// <summary>Hauteur d'une ligne en mode liste.</summary>
+    public double HauteurLigne
+    {
+        get => (double)GetValue(HauteurLigneProperty);
+        set => SetValue(HauteurLigneProperty, value);
+    }
+
     private int _colonnes = 1;
+
+    // La cellule effective, recalculée à chaque mesure. Tout le reste du
+    // panneau raisonne sur elle et non sur les propriétés : c'est le seul
+    // endroit où le mode entre en jeu.
+    private double _cellL = 246;
+    private double _cellH = 72;
 
     /// <summary>
     /// Nombre de cartes par ligne. Exposé pour la navigation au clavier :
@@ -65,11 +100,13 @@ public sealed class PanneauCartes : VirtualizingPanel, IScrollInfo
         double largeur = double.IsInfinity(dispo.Width) ? LargeurCarte : dispo.Width;
         double hauteur = double.IsInfinity(dispo.Height) ? HauteurCarte : dispo.Height;
 
-        _colonnes = Math.Max(1, (int)(largeur / LargeurCarte));
+        _colonnes = Etirer ? 1 : Math.Max(1, (int)(largeur / LargeurCarte));
+        _cellL    = Etirer ? largeur : LargeurCarte;
+        _cellH    = Etirer ? HauteurLigne : HauteurCarte;
 
         int lignes = total == 0 ? 0 : (total + _colonnes - 1) / _colonnes;
 
-        var etendue = new Size(largeur, lignes * HauteurCarte);
+        var etendue = new Size(largeur, lignes * _cellH);
         var fenetre = new Size(largeur, hauteur);
 
         if (etendue != _etendue || fenetre != _fenetre)
@@ -103,8 +140,8 @@ public sealed class PanneauCartes : VirtualizingPanel, IScrollInfo
     /// </summary>
     private (int Premier, int Dernier) Visible(int total)
     {
-        int ligneHaut = Math.Max(0, (int)(_decalage.Y / HauteurCarte) - 1);
-        int ligneBas  = (int)((_decalage.Y + _fenetre.Height) / HauteurCarte) + 1;
+        int ligneHaut = Math.Max(0, (int)(_decalage.Y / _cellH) - 1);
+        int ligneBas  = (int)((_decalage.Y + _fenetre.Height) / _cellH) + 1;
 
         int premier = ligneHaut * _colonnes;
         int dernier = Math.Min(total - 1, (ligneBas + 1) * _colonnes - 1);
@@ -133,7 +170,7 @@ public sealed class PanneauCartes : VirtualizingPanel, IScrollInfo
                 generateur.PrepareItemContainer(enfant);
             }
 
-            enfant.Measure(new Size(LargeurCarte, HauteurCarte));
+            enfant.Measure(new Size(_cellL, _cellH));
         }
     }
 
@@ -177,10 +214,10 @@ public sealed class PanneauCartes : VirtualizingPanel, IScrollInfo
             int colonne = index % _colonnes;
 
             InternalChildren[i].Arrange(new Rect(
-                colonne * LargeurCarte,
-                ligne * HauteurCarte - _decalage.Y,
-                LargeurCarte,
-                HauteurCarte));
+                colonne * _cellL,
+                ligne * _cellH - _decalage.Y,
+                _cellL,
+                _cellH));
         }
 
         return finale;
@@ -208,11 +245,11 @@ public sealed class PanneauCartes : VirtualizingPanel, IScrollInfo
         double haut = zone.Top    + _decalage.Y;
         double bas  = zone.Bottom + _decalage.Y;
 
-        int ligneHaut = Math.Max(0, (int)(haut / HauteurCarte));
-        int ligneBas  = (int)(bas / HauteurCarte);
+        int ligneHaut = Math.Max(0, (int)(haut / _cellH));
+        int ligneBas  = (int)(bas / _cellH);
 
-        int colGauche = Math.Max(0, (int)(zone.Left  / LargeurCarte));
-        int colDroite = Math.Min(_colonnes - 1, (int)(zone.Right / LargeurCarte));
+        int colGauche = Math.Max(0, (int)(zone.Left  / _cellL));
+        int colDroite = Math.Min(_colonnes - 1, (int)(zone.Right / _cellL));
 
         var indices = new List<int>();
 
@@ -296,11 +333,11 @@ public sealed class PanneauCartes : VirtualizingPanel, IScrollInfo
 
             if (index < 0) break;
 
-            double haut = index / _colonnes * HauteurCarte;
+            double haut = index / _colonnes * _cellH;
 
             if (haut < _decalage.Y) SetVerticalOffset(haut);
-            else if (haut + HauteurCarte > _decalage.Y + _fenetre.Height)
-                SetVerticalOffset(haut + HauteurCarte - _fenetre.Height);
+            else if (haut + _cellH > _decalage.Y + _fenetre.Height)
+                SetVerticalOffset(haut + _cellH - _fenetre.Height);
 
             break;
         }

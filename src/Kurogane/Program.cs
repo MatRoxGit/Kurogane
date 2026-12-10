@@ -8,7 +8,7 @@ namespace Kurogane;
 
 internal static class Program
 {
-    private const string Version = "0.92.0";
+    private const string Version = "0.96.0";
 
     private static readonly IThemeModule[] Modules =
     {
