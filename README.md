@@ -126,6 +126,19 @@ Vérifier que le pack d'icônes et le projet sont d'accord :
 kurogane probe-pack --theme themes\kurogane-obsidian.json
 ```
 
+Les sondes de l'explorateur. Elles ne font que lire, et chacune répond à une
+question qui s'est réellement posée :
+
+```
+kurogane probe-explorateur --espace           # qui déclare un verbe, qui s'énumère
+kurogane probe-explorateur --presse-papiers   # quels formats le presse-papiers porte
+kurogane probe-explorateur --reseau           # quelle énumération voit un poste du réseau
+```
+
+La dernière a servi à trancher un faux bogue : toutes les stratégies
+d'énumération voyaient le même poste, et c'est le filtre des éléments cachés
+qui vidait le nœud « Réseau ».
+
 Substitution d'icônes dans un binaire du shell — voir *Niveau 3* plus bas :
 
 ```
@@ -692,10 +705,95 @@ Le filtre de la recherche récursive applique la même règle, à la main et
 non par `AttributesToSkip` : cette option écarte dès qu'*un* attribut
 correspond, et les deux chemins divergeraient.
 
+### L'espace de noms du shell
+
+« Ce PC », « Réseau », la corbeille, les bibliothèques, le panneau de
+configuration. Ce ne sont pas des dossiers du disque, et la sonde l'a
+établi avant qu'une ligne soit écrite : l'énumération COM les atteint tous,
+mais **une partie de leur contenu n'a aucun chemin de fichier**.
+`SourceFichiers`, qui ne sait raisonner qu'en chemins, ne pouvait pas
+suffire.
+
+`SourceHybride` compose plutôt qu'elle ne remplace. Une seule question
+décide de la source — `Directory.Exists` — et le listage du disque, éprouvé
+et mesuré, garde tout ce qui le concerne, virtualisation comprise. Un
+dossier réel atteint depuis « Ce PC » retombe donc naturellement sur le code
+habituel, parce que le shell rend un vrai chemin pour un vrai dossier.
+
+Les nœuds sont résolus par leur **CLSID canonique** (`::{20D04FE0-…}`), pas
+par la forme `shell:MyComputerFolder`. Cette dernière est une commodité
+comprise par la boîte « Exécuter » ; `SHCreateItemFromParsingName` l'a
+refusée, et les cinq nœuds disparaissaient du volet sans un mot.
+
+`Entree.Virtuel` marque un élément sans fichier derrière lui. Copier,
+renommer, supprimer, déposer y sont refusés **avant le clic** plutôt
+qu'échouer dans `SHFileOperation` avec un nom d'analyse. Un nœud qui
+n'énumère rien le dit en barre d'état : une grille vide ne distingue pas un
+dossier vide d'une lecture ratée, et « Réseau » sans découverte réseau est
+légitimement vide.
+
+Un applet du panneau de configuration se déclare dossier mais son contenu
+est une page dessinée par la vue du shell, pas une liste. Y naviguer ne
+montrera jamais rien, quelle que soit l'énumération : il est rendu à
+Windows, qui sait l'afficher.
+
+### Coller ce qui n'a pas de chemin
+
+Un copier venu d'une machine hôte, d'une archive ouverte ou d'une pièce
+jointe ne pose pas de `CF_HDROP` — il n'y a pas de chemin à annoncer, le
+fichier n'existe sur aucun disque. Le presse-papiers porte alors
+`FileGroupDescriptorW` et `FileContents` : un descripteur, puis un flux.
+
+Décoder ces formats à la main serait sans fin. Or **coller, pour le shell,
+est un dépôt** : on lui demande la cible de dépôt du dossier et on lui passe
+l'objet du presse-papiers tel quel. Il gère tous les formats, sa
+progression et ses questions de remplacement.
+
+Le chemin `CF_HDROP` est inchangé — éprouvé, mesuré, il garde ce qui le
+concerne. Le repli n'est emprunté que là où il n'a rien à dire.
+
+### Mosaïque et liste
+
+`Ctrl+L`, ou la bascule à droite de la barre de tri. En liste, une colonne
+occupant toute la largeur, lignes de 28 px.
+
+La géométrie reste au panneau et ne passe pas à l'élément : la
+virtualisation suppose des cellules de taille connue d'avance, sans quoi il
+faudrait mesurer les mille entrées d'un dossier pour savoir où commence la
+millième.
+
+Deux gabarits plutôt qu'un seul paramétré. Une carte et une ligne ne
+diffèrent pas par une marge : elles ne placent pas les mêmes choses aux
+mêmes endroits, et un gabarit unique truffé de déclencheurs serait plus
+fragile que deux gabarits courts.
+
+Les largeurs de colonnes vivent sur la fenêtre. L'en-tête, où la poignée est
+tirée, et les lignes, qui ne peuvent pas le voir depuis leur gabarit, n'ont
+que ce point commun pour s'accorder.
+
+**Les poignées sont des `Thumb`, pas des `GridSplitter`.** Le splitter
+applique sa propre règle — il prend la largeur au voisin immédiat — et tirer
+le bord de DATE rétrécissait TYPE. Ce n'est pas ce qu'on attend d'un bord de
+colonne. Le Thumb ne fait que rapporter le geste ; la fenêtre décide, et le
+nom, resté élastique, absorbe.
+
+Les en-têtes font deux gestes que sépare la distance parcourue, comme le
+lasso : un clic trie et inverse, un glissement échange TYPE et DATE. Les
+largeurs suivent la colonne déplacée, sinon l'échange ressemblerait à un
+redimensionnement ; les poignées restent à l'emplacement, puisque c'est un
+bord qu'on tire et non une donnée.
+
+Le grossissement va de 80 à 200 %, par le curseur de la barre d'état ou
+`Ctrl+molette`. Il porte sur l'en-tête **et** sur la liste, sinon les
+colonnes cesseraient de tomber en face. Transformation de mise en page et
+non de rendu : le texte est redessiné à sa taille réelle, net, au lieu
+d'être une image agrandie.
+
 ### Ce qui manque
 
 Ouverture dans un nouvel onglet, et le tri qui ne calcule pas le poids des
-dossiers.
+dossiers. Les colonnes s'échangent mais ne se réordonnent pas librement —
+avec deux colonnes mobiles, la distinction n'a pas encore de conséquence.
 
 Une nuance à poser avant d'y toucher, parce qu'elle décide du comportement :
 **« rien d'irréversible » encadre ce que Kurogane décide, pas ce que
@@ -739,23 +837,28 @@ le dossier est rouvert avec l'Explorateur. Sans lui, une version cassée
 priverait l'utilisateur de tout moyen d'ouvrir un dossier — y compris pour
 aller réparer.
 
+### Les nœuds de l'espace de noms aussi
+
+« Ce PC », la corbeille, le réseau et les bibliothèques sont désignés de la
+même façon, sur le `shell` de leur CLSID. La sonde avait relevé que « Ce PC »
+y déclare déjà `none`, exactement comme un dossier, et que les autres n'ont
+aucune clé : HKCU prime, donc une désignation y suffit sans élévation. Le
+double-clic depuis le bureau de Windows ouvre Kurogane, et le verbe apparaît
+au menu contextuel.
+
+La commande porte le nom d'analyse **en dur** plutôt que `%1` : ces nœuds
+n'ont pas de chemin de fichier, et ce que le shell substituerait n'est pas
+garanti. Chaque clé ne vaut que pour son nœud, donc rien n'est perdu à
+l'écrire.
+
 ### Ce que ça ne couvre pas
 
 **Win+E** reste à l'Explorateur : il passe par une autre clé, et la
 stratégie qui la visait n'a rien donné.
 
-**Les nœuds de l'espace de noms** — « Ce PC », « Réseau », la corbeille, le
-panneau de configuration — ne sont pas des dossiers du disque et ne passent
-pas par cette clé. `probe-explorateur --espace` a relevé l'essentiel :
-« Ce PC » déclare `none` sur son propre `CLSID\…\shell`, donc la même
-désignation s'y appliquerait ; les autres n'ont aucune clé `shell`.
-
-Mais les afficher est un autre chantier. L'énumération COM fonctionne
-partout, et c'est précisément ce qu'elle rapporte qui tranche : au panneau
-de configuration et dans les bibliothèques, **aucun élément n'a de chemin de
-fichier**. `SourceFichiers` raisonne en chemins de disque ; il faudra une
-source d'espace de noms à côté, ce que `ISourceNoeuds` prévoyait depuis le
-premier jour.
+Ce réglage ne vit pas encore dans le thème : il s'applique par une commande
+à part, donc `apply` ne le pose ni ne le retire. Il devrait rejoindre le
+thème comme tout le reste.
 
 ## La couche bureau
 
@@ -888,7 +991,7 @@ Le multi-écran pour le placement automatique, et le comportement de
 
 ## État
 
-v0.86.0 — mode sombre, accent, fond d'écran, 15 icônes réparties sur trois
+v0.96.0 — mode sombre, accent, fond d'écran, 15 icônes réparties sur trois
 mécanismes (registre utilisateur, registre machine, `desktop.ini`), barre des
 tâches et menu Démarrer.
 
@@ -900,6 +1003,14 @@ Kurogane — navigation, arborescence, filtrage, copier-couper-coller,
 corbeille et suppression définitive, création et renommage en place, le
 menu complet du shell redessiné au thème, et la couche bureau qui endort la
 vue de Windows pour afficher la sienne.
+
+L'explorateur affiche aussi l'espace de noms du shell — « Ce PC », réseau,
+corbeille, bibliothèques, panneau de configuration — et Kurogane s'y est
+désigné comme ouvreur, au même titre que pour les dossiers. Deux
+affichages, mosaïque et liste, celle-ci avec des colonnes dimensionnables
+et échangeables et un grossissement de 80 à 200 %. Le collage accepte les
+fichiers sans chemin, ce qui couvre du même coup les archives ouvertes, les
+pièces jointes et les transferts depuis une machine hôte.
 
 Le pack compte 71 icônes, en noms français, vérifiables par `probe-pack` :
 elle confronte le dossier à ce que le thème, la barre et la table des types
