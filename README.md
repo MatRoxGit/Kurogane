@@ -1026,6 +1026,14 @@ remplacement est bloquée elle aussi. Le réglage reste accepté dans un thème,
 pour une installation sans UCPD, mais n'est pas livré par défaut : écrire une
 valeur sans pouvoir la défaire contredirait la garantie centrale du projet.
 
+**L'icône d'un dossier qui a du contenu.** `Shell Icons\3`, l'index vérifié
+par la sonde, ne gouverne que le dossier **vide**. Un dossier neuf prend
+l'icône du thème et la perd dès son premier fichier : Windows 11 compose
+alors une autre image, qui laisse dépasser un bout du contenu, et celle-là
+ne passe pas par `Shell Icons`. La substitution est exacte mais partielle.
+Ce module est de niveau 2, en HKLM : un `apply` sans élévation ne le rejoue
+pas, et le journal le dit.
+
 **L'icône du bouton Démarrer.** Sondé : `twinui.pcshell.dll` ne contient
 aucune icône PE, et les 27 groupes d'`explorer.exe` sont des vestiges de
 Windows 7 et 8. La barre des tâches de Windows 11 est dessinée en XAML. Les

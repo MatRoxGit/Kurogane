@@ -13,6 +13,14 @@ namespace Kurogane.Modules;
 /// Les index de « Shell Icons » ne sont pas documentes par Microsoft. Ceux
 /// employes ici — 3 et 29 — ont ete verifies par la sonde sur Windows 11, pas
 /// repris d'une table trouvee en ligne.
+///
+/// L'index 3 ne couvre que le dossier VIDE. Constate le 11 decembre 2026 :
+/// un dossier neuf prend bien notre icone, puis la perd des qu'il recoit son
+/// premier fichier. Windows 11 compose alors une autre image, qui laisse
+/// depasser un bout du contenu, et celle-la ne passe pas par « Shell Icons ».
+/// La substitution est donc exacte mais partielle, et rien ici ne peut y
+/// changer quoi que ce soit : il faudrait atteindre la ressource du shell
+/// qui porte cette composition.
 /// </summary>
 public sealed class ShellIconsModule : IThemeModule
 {
