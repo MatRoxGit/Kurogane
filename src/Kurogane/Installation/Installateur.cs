@@ -46,8 +46,16 @@ internal static class Installateur
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "Kurogane");
 
+    /// <summary>
+    /// Vrai si la destination porte déjà les ressources. Sert à savoir
+    /// si une simulation peut raisonner sur les chemins installés.
+    /// </summary>
+    private static bool DestinationPrete =>
+        Directory.Exists(Path.Combine(Racine, "assets"))
+        && Directory.Exists(Path.Combine(Racine, "themes"));
+
     /// <summary>Une pièce proposée à l'installation.</summary>
-    private sealed record Piece(
+    internal sealed record Piece(
         string Cle,
         string Titre,
         string Detail,
@@ -61,7 +69,7 @@ internal static class Installateur
     /// concerné ». Aucun mécanisme parallèle, aucune liste de modules à
     /// tenir à jour en double.
     /// </summary>
-    private static readonly Piece[] Pieces =
+    internal static readonly Piece[] Pieces =
     {
         new("apparence", "Apparence du système",
             "mode sombre, couleur d'accent, fond d'écran, barre des tâches, menu Démarrer",
@@ -83,8 +91,17 @@ internal static class Installateur
 
     // ------------------------------------------------------- installation
 
+    /// <summary>
+    /// Pose l'installation.
+    ///
+    /// <paramref name="choix"/> nomme les pièces retenues. Null : la
+    /// console les demande une par une. La fenêtre, elle, les connaît
+    /// déjà — et c'est tout ce qui la distingue du terminal, le moteur
+    /// étant le même.
+    /// </summary>
     internal static int Installer(Journal journal, string theme, bool commit,
-                                  bool tout)
+                                  bool tout,
+                                  IReadOnlyCollection<string>? choix = null)
     {
         string source = Path.GetDirectoryName(Environment.ProcessPath ?? "") ?? "";
 
@@ -107,7 +124,9 @@ internal static class Installateur
             journal.Blank();
         }
 
-        var retenues = tout ? Pieces.ToList() : Choisir(journal);
+        var retenues = choix is not null
+            ? Pieces.Where(p => choix.Contains(p.Cle)).ToList()
+            : tout ? Pieces.ToList() : Choisir(journal);
 
         if (retenues.Count == 0)
         {
@@ -124,16 +143,15 @@ internal static class Installateur
         var definition = Composer(journal, theme, installe, commit, retenues);
         if (definition is null) return 1;
 
-        if (!commit)
+        if (!commit && !DestinationPrete)
         {
-            journal.Warn("Ce plan est INCOMPLET, et par construction.");
+            journal.Warn("Ce plan est INCOMPLET : première installation.");
             journal.Info("Les ressources sont cherchées dans le dossier source,");
-            journal.Info("puisque rien n'est encore copié : les chemins d'icônes");
-            journal.Info("calculés sont donc ceux de la source, identiques à ce qui");
-            journal.Info("est déjà inscrit, et comptés comme « déjà conformes ».");
-            journal.Info("Après la copie ils viseront le dossier d'installation et");
-            journal.Info("compteront comme des modifications. L'application réelle");
-            journal.Info("écrira donc plus de lignes que celles listées ici.");
+            journal.Info("puisque la destination est encore vide. Les chemins");
+            journal.Info("d'icônes calculés sont donc ceux de la source, et");
+            journal.Info("comptent comme « déjà conformes ». Après la copie ils");
+            journal.Info("viseront le dossier d'installation : l'application");
+            journal.Info("réelle écrira plus de lignes que celles listées ici.");
             journal.Blank();
         }
 
@@ -207,7 +225,17 @@ internal static class Installateur
         definition.SourcePath = destination;
         definition.RacineOutil = Racine;
 
-        if (copie) definition.BaseDirectory = Path.GetDirectoryName(destination) ?? "";
+        // La base ne reste à la source que si la destination n'a rien à
+        // offrir — une première installation. Dès que les ressources y
+        // sont, c'est elle qui sert, y compris en simulation.
+        //
+        // La première version gardait toujours la source en simulation, et
+        // sur une machine DÉJÀ installée le plan s'affichait à l'envers :
+        // il proposait de ramener les icônes vers le dossier de
+        // compilation. Une simulation qui annonce le contraire de ce qui
+        // va se produire est pire que pas de simulation du tout.
+        if (copie || DestinationPrete)
+            definition.BaseDirectory = Path.GetDirectoryName(destination) ?? "";
 
         foreach (var piece in Pieces.Where(p => !retenues.Contains(p)))
             piece.Retirer(definition);

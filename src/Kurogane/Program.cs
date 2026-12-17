@@ -8,7 +8,7 @@ namespace Kurogane;
 
 internal static class Program
 {
-    private const string Version = "0.99.8";
+    private const string Version = "0.99.11";
 
     private static readonly IThemeModule[] Modules =
     {
@@ -24,6 +24,10 @@ internal static class Program
     };
 
     /// <summary>Les commandes qui ouvrent une fenêtre et n'ont pas besoin d'un terminal.</summary>
+    // « installer » n'y figure pas volontairement : la version console
+    // pose ses questions dans le terminal, et masquer celui-ci la ferait
+    // attendre une réponse que personne ne voit. C'est kuroganew.exe qui
+    // ouvre la fenêtre, et il n'a pas de console à masquer.
     private static readonly string[] AvecFenetre = { "explorateur", "barre", "bureau" };
 
     [STAThread]
@@ -430,6 +434,26 @@ internal static class Program
             Console.Error.WriteLine(
                 "Usage : kurogane installer --theme <fichier.json> [--tout] [--commit]");
             return 2;
+        }
+
+        // La fenêtre quand c'est l'exécutable fenêtré qui tourne, ou
+        // quand on la demande. Deviner d'après la présence d'une console
+        // serait fragile : une console existe parfois sans personne
+        // devant.
+        bool fenetre = Has(args, "--fenetre")
+            || string.Equals(
+                Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? ""),
+                "kuroganew", StringComparison.OrdinalIgnoreCase);
+
+        if (fenetre)
+        {
+            var application = new System.Windows.Application
+            {
+                ShutdownMode = System.Windows.ShutdownMode.OnMainWindowClose,
+            };
+
+            return application.Run(
+                new Kurogane.Installation.FenetreInstallateur(chemin));
         }
 
         bool commit = Has(args, "--commit");
@@ -1282,7 +1306,7 @@ internal static class Program
                   Rien n'est créé, renommé ni supprimé. La barre d'état
                   affiche les temps de lecture et de rendu.
 
-              installer --theme <fichier.json> [--tout] [--commit]
+              installer --theme <fichier.json> [--tout] [--commit] [--fenetre]
                   Installe Kurogane dans %LOCALAPPDATA%\Kurogane et pose les
                   pieces choisies. Sans --tout, chaque piece est proposee :
                   apparence, icones du shell, explorateur par defaut,

@@ -16,6 +16,15 @@ public sealed class Journal : IDisposable
 
     public string Path => _path;
 
+    /// <summary>
+    /// Un second destinataire, en plus de la console et du fichier.
+    ///
+    /// La fenêtre d'installation s'y abonne pour afficher ce qui se passe
+    /// pendant que ça se passe. Sans ça il aurait fallu lui écrire un
+    /// journal à elle, et deux journaux divergent toujours.
+    /// </summary>
+    public Action<string>? Echo { get; set; }
+
     public Journal(string action)
     {
         var dir = System.IO.Path.Combine(
@@ -50,6 +59,7 @@ public sealed class Journal : IDisposable
     private void Raw(string line)
     {
         Console.WriteLine(line);
+        Echo?.Invoke(line);
         _buffer.Append(DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture))
                .Append("  ")
                .AppendLine(line);
