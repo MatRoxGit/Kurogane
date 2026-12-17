@@ -73,7 +73,7 @@ public sealed class ExplorateurDefautModule : IThemeModule
 
     public IEnumerable<IChange> Plan(ThemeDefinition theme)
     {
-        string exe = Lanceur();
+        string exe = Lanceur(theme);
 
         // Le thème est passé en argument : sans lui, un dossier ouvert
         // depuis le shell s'afficherait sans couleurs ni icônes.
@@ -152,24 +152,36 @@ public sealed class ExplorateurDefautModule : IThemeModule
     /// À défaut, l'exécutable courant : un terminal qui clignote vaut
     /// mieux qu'un dossier qui ne s'ouvre pas.
     /// </summary>
-    private static string Lanceur()
+    internal static string Lanceur(ThemeDefinition theme)
     {
         string courant = Environment.ProcessPath ?? "";
-        if (courant.Length == 0) return "";
 
-        string? dossier = System.IO.Path.GetDirectoryName(courant);
+        // Le dossier d'installation prime sur celui du processus : à
+        // l'installation, l'outil tourne encore depuis la source.
+        string? dossier = theme.RacineOutil.Length > 0
+            ? theme.RacineOutil
+            : System.IO.Path.GetDirectoryName(courant);
+
         if (dossier is null) return courant;
 
         string fenetre = System.IO.Path.Combine(dossier, "kuroganew.exe");
 
-        return System.IO.File.Exists(fenetre) ? fenetre : courant;
+        // L'existence se teste à la source quand on installe : la copie
+        // n'est pas encore faite au moment de la simulation.
+        if (System.IO.File.Exists(fenetre)) return fenetre;
+
+        string ici = System.IO.Path.GetDirectoryName(courant) ?? "";
+
+        return System.IO.File.Exists(System.IO.Path.Combine(ici, "kuroganew.exe"))
+            ? fenetre
+            : courant;
     }
 
     public void PostApply(ThemeDefinition theme, Journal journal)
     {
         journal.Ok("Kurogane est désigné comme ouvreur de dossiers.");
 
-        if (!Lanceur().EndsWith("kuroganew.exe", StringComparison.OrdinalIgnoreCase))
+        if (!Lanceur(theme).EndsWith("kuroganew.exe", StringComparison.OrdinalIgnoreCase))
             journal.Warn("kuroganew.exe absent : un terminal apparaîtra brièvement "
                        + "à chaque ouverture. Publier avec build.ps1 le supprime.");
 

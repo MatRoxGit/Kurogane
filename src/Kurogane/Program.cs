@@ -8,7 +8,7 @@ namespace Kurogane;
 
 internal static class Program
 {
-    private const string Version = "0.99.2";
+    private const string Version = "0.99.8";
 
     private static readonly IThemeModule[] Modules =
     {
@@ -20,6 +20,7 @@ internal static class Program
         new ShellIconsModule(),
         new TaskbarModule(),
         new ExplorateurDefautModule(),
+        new DemarrageModule(),
     };
 
     /// <summary>Les commandes qui ouvrent une fenêtre et n'ont pas besoin d'un terminal.</summary>
@@ -117,6 +118,8 @@ internal static class Program
             "probe-taskbar-fenetres" => CmdProbeTaskbarFenetres(),
             "barre" => CmdBarre(args),
             "bureau" => CmdBureau(args),
+            "installer" => CmdInstaller(args),
+            "desinstaller" => CmdDesinstaller(args),
             "explorateur" => Has(args, "--defaut")
                 ? CmdExplorateurDefaut(args)
                 : CmdExplorateur(args),
@@ -159,7 +162,50 @@ internal static class Program
         journal.Blank();
 
         // 1. Planification — aucune écriture.
+        var planned = Planifier(theme, journal);
+
+        if (planned.Count == 0)
+        {
+            journal.Warn("Aucune modification à appliquer.");
+            return 0;
+        }
+
+        return Execute(theme.Name, planned, commit, journal,
+                       j => Notifier(theme, j));
+    }
+
+    /// <summary>
+    /// Prévient le système après l'écriture : notification au shell, fond
+    /// d'écran reposé, cache d'icônes purgé, Explorateur redémarré.
+    ///
+    /// Sorti de <c>CmdApply</c> en même temps que la planification, et
+    /// pour une raison que l'installateur a illustrée aussitôt : sa
+    /// première version remplaçait ce rappel par ses propres lignes au
+    /// lieu de l'y ajouter. Le registre était juste et rien ne changeait
+    /// à l'écran, parce que personne n'avait prévenu Windows.
+    /// </summary>
+    internal static void Notifier(ThemeDefinition theme, Journal journal)
+    {
+        foreach (var m in Modules.Where(m => m.AppliesTo(theme)))
+        {
+            try { m.PostApply(theme, journal); }
+            catch (Exception ex) { journal.Warn($"{m.Name} : {ex.Message}"); }
+        }
+    }
+
+    /// <summary>
+    /// Ce que les modules écriraient pour ce thème. Aucune écriture.
+    ///
+    /// Sorti de <c>CmdApply</c> pour l'installateur, qui compose un thème
+    /// selon les pièces choisies et le fait appliquer par le même chemin.
+    /// Dupliquer cette boucle aurait fait diverger les deux : une règle
+    /// ajoutée ici — l'écartement des modules de niveau 2 sans élévation,
+    /// par exemple — aurait manqué à l'autre.
+    /// </summary>
+    internal static List<PlanItem> Planifier(ThemeDefinition theme, Journal journal)
+    {
         var planned = new List<PlanItem>();
+
         foreach (var m in Modules)
         {
             if (!m.AppliesTo(theme))
@@ -181,20 +227,7 @@ internal static class Program
                 planned.Add(new PlanItem(m.Name, m.Level, c));
         }
 
-        if (planned.Count == 0)
-        {
-            journal.Warn("Aucune modification à appliquer.");
-            return 0;
-        }
-
-        return Execute(theme.Name, planned, commit, journal, j =>
-        {
-            foreach (var m in Modules.Where(m => m.AppliesTo(theme)))
-            {
-                try { m.PostApply(theme, j); }
-                catch (Exception ex) { j.Warn($"{m.Name} : {ex.Message}"); }
-            }
-        });
+        return planned;
     }
 
     // -------------------------------------------------------- refresh-icons
@@ -388,6 +421,34 @@ internal static class Program
     /// Barre des tâches Kurogane. Masque celle de Windows le temps qu'elle
     /// tourne, et la rend en partant. Rien n'est écrit.
     /// </summary>
+    private static int CmdInstaller(string[] args)
+    {
+        string? chemin = Flag(args, "--theme");
+
+        if (chemin is null)
+        {
+            Console.Error.WriteLine(
+                "Usage : kurogane installer --theme <fichier.json> [--tout] [--commit]");
+            return 2;
+        }
+
+        bool commit = Has(args, "--commit");
+
+        using var journal = new Journal(commit ? "installer" : "installer-simulation");
+
+        return Kurogane.Installation.Installateur.Installer(
+            journal, chemin, commit, Has(args, "--tout"));
+    }
+
+    private static int CmdDesinstaller(string[] args)
+    {
+        bool commit = Has(args, "--commit");
+
+        using var journal = new Journal(commit ? "desinstaller" : "desinstaller-simulation");
+
+        return Kurogane.Installation.Installateur.Desinstaller(journal, commit);
+    }
+
     private static int CmdBureau(string[] args)
     {
         if (args.Contains("--reveiller"))
@@ -857,7 +918,7 @@ internal static class Program
 
     // ------------------------------------------------------------- exécution
 
-    private sealed record PlanItem(string Group, int Level, IChange Change);
+    internal sealed record PlanItem(string Group, int Level, IChange Change);
 
     /// <summary>
     /// Chemin commun à toute commande qui écrit : capture de l'état d'origine,
@@ -868,8 +929,8 @@ internal static class Program
     /// porte les garanties du projet, et une deuxième copie finirait par
     /// diverger de celle-ci.
     /// </summary>
-    private static int Execute(string planName, List<PlanItem> planned, bool commit,
-                               Journal journal, Action<Journal>? notify)
+    internal static int Execute(string planName, List<PlanItem> planned, bool commit,
+                                Journal journal, Action<Journal>? notify)
     {
         var pending = new List<(PlanItem Item, ChangeRecord Record)>();
         int conformes = 0;
@@ -1221,7 +1282,24 @@ internal static class Program
                   Rien n'est créé, renommé ni supprimé. La barre d'état
                   affiche les temps de lecture et de rendu.
 
-              bureau --theme <fichier.json>
+              installer --theme <fichier.json> [--tout] [--commit]
+                  Installe Kurogane dans %LOCALAPPDATA%\Kurogane et pose les
+                  pieces choisies. Sans --tout, chaque piece est proposee :
+                  apparence, icones du shell, explorateur par defaut,
+                  lancement a l'ouverture de session.
+                  Le registre stocke des chemins ABSOLUS vers les icones :
+                  tant que l'outil tourne depuis son dossier de compilation,
+                  c'est ce dossier qui est inscrit partout. L'installation
+                  regle ca en posant le theme a cote des ressources.
+                  Tout passe par le socle : restore --last --commit defait.
+
+              desinstaller [--commit]
+                  Supprime le dossier d'installation. Les cles de registre
+                  ne sont PAS retirees ici — elles se defont par restore,
+                  qui doit etre lance AVANT : le point de restauration
+                  reference des icones de ce dossier.
+
+              bureau --theme <fichier.json> [--tracer]
               bureau --reveiller
                   Occupe le bureau : la vue des icônes de Windows est
                   endormie et la couche Kurogane prend sa place, sous toutes

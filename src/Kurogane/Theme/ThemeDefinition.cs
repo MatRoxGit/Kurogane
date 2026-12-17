@@ -20,6 +20,7 @@ public sealed class ThemeDefinition
     public FenetresSection? Fenetres  { get; set; }
     public ContrasteSection? Contraste { get; set; }
     public ExplorateurSection? Explorateur { get; set; }
+    public DemarrageSection? Demarrage { get; set; }
 
     /// <summary>Dossier d'où le thème a été chargé — sert à résoudre les chemins relatifs.</summary>
     [JsonIgnore]
@@ -32,6 +33,22 @@ public sealed class ThemeDefinition
     /// relatif n'aurait aucun sens pour le shell.
     /// </summary>
     public string SourcePath { get; set; } = "";
+
+    /// <summary>
+    /// Le dossier d'où l'outil sera lancé, quand ce n'est pas celui d'où
+    /// il tourne.
+    ///
+    /// Les modules qui inscrivent une ligne de commande au registre —
+    /// l'ouvreur de dossiers, le lancement à l'ouverture de session —
+    /// déduisaient l'exécutable du processus en cours. À l'installation,
+    /// ce processus tourne encore depuis le dossier source, et tout le
+    /// registre visait donc un dossier qu'on venait de rendre jetable.
+    ///
+    /// Vide en usage ordinaire : le processus courant est alors la bonne
+    /// réponse.
+    /// </summary>
+    [JsonIgnore]
+    public string RacineOutil { get; set; } = "";
 
     private static readonly JsonSerializerOptions Opts = new()
     {
@@ -252,6 +269,16 @@ public sealed class ExplorateurSection
     /// double-clic reste à l'Explorateur de Windows.
     /// </summary>
     public bool? Defaut { get; set; }
+}
+
+/// <summary>
+/// Ce qui se lance à l'ouverture de session. Absent, rien ne se lance :
+/// l'outil ne s'installe pas au démarrage sans qu'on le demande.
+/// </summary>
+public sealed class DemarrageSection
+{
+    public bool? Barre { get; set; }
+    public bool? Bureau { get; set; }
 }
 
 public sealed class StartMenuSection
