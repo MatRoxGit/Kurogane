@@ -85,6 +85,18 @@ dotnet publish src\Kurogane\Kurogane.csproj -c Release -r win-x64 ^
 
 Déploiement : copier les deux `.exe` à côté de `themes\` et `assets\`.
 
+### Les usings implicites ne valent pas ici
+
+`ImplicitUsings` est activé dans le `.csproj`, mais le projet temporaire
+que WPF génère pour compiler le XAML — `Kurogane_xxxx_wpftmp` — n'en
+hérite pas. Un fichier qui s'appuie sur eux compile dans l'éditeur et
+échoue à la publication, avec une erreur qui désigne un projet dont le nom
+n'existe nulle part.
+
+**Chaque fichier porte donc ses propres `using`**, y compris pour
+`System.IO` ou `System.Collections.Generic`. Constaté deux fois le
+17 décembre, sur `DriveInfo` puis sur `List<int>`.
+
 ## Utiliser
 
 ```
@@ -133,6 +145,13 @@ question qui s'est réellement posée :
 kurogane probe-explorateur --espace           # qui déclare un verbe, qui s'énumère
 kurogane probe-explorateur --presse-papiers   # quels formats le presse-papiers porte
 kurogane probe-explorateur --reseau           # quelle énumération voit un poste du réseau
+```
+
+La couche bureau a la sienne, qui relève son propre état à chaque tour de
+veille — visible, réduite, masquée par le compositeur, rang dans la pile :
+
+```
+kurogane bureau --theme themes\kurogane-obsidian.json --tracer
 ```
 
 La dernière a servi à trancher un faux bogue : toutes les stratégies
@@ -1011,10 +1030,34 @@ dépôt venu du reste du système. Par filet, les messages `WM_DROPFILES`,
 `WM_COPYDATA` et `WM_COPYGLOBALDATA` sont explicitement autorisés sur nos
 fenêtres — mais la vraie réponse est de ne pas élever.
 
+### « Afficher le bureau » traverse la couche
+
+Win+D, ou le coin de la barre des tâches, fait disparaître les icônes
+Kurogane. Quatre correctifs ont été posés puis retirés avant de mesurer
+pour de bon : gardes sur `WM_SYSCOMMAND`, `WM_SHOWWINDOW` et `WM_SIZE`,
+retournement du masquage dans le filtre de position, correction d'ordre
+d'empilement, puis règle de rang. Aucun n'a rien changé.
+
+La sonde `bureau --tracer` a tranché. Pendant le repli, la couche est
+`visible=True`, `reduite=False`, `masqueeDWM=0`, `rect=0,0,2560x1440`,
+**rang 92 sur 143 avec Progman au 95** — donc au-dessus de lui. Rien ne
+bouge au moment où elle cesse d'être visible.
+
+Le masquage est donc l'œuvre du **compositeur** : Windows 11 ne réordonne
+pas les fenêtres pour « Afficher le bureau », il demande à DWM de composer
+le bureau par-dessus. Aucune API de fenêtre n'y donne prise.
+
+Le seul levier restant serait de faire de la couche une fille du peintre
+du bureau — ce que l'architecture a refusé dès le départ, et pour une
+raison qui tient toujours : c'est le chemin qui mène à l'injection de code
+dans le shell.
+
 ### Ce qui manque
 
-Le multi-écran pour le placement automatique, et le comportement de
-« Afficher le bureau ».
+Le multi-écran pour le placement automatique : `Retraits()` ne lit qu'une
+zone de travail, celle de l'écran principal, donc la barre des tâches des
+autres moniteurs est ignorée. Non corrigé faute de pouvoir le vérifier —
+la machine d'essai n'a qu'un écran.
 
 ## État
 
@@ -1044,7 +1087,7 @@ elle confronte le dossier à ce que le thème, la barre et la table des types
 de fichiers référencent, et signale aussi bien les noms demandés sans
 fichier que les fichiers que rien ne lit.
 
-### Deux limites constatées, non contournables
+### Trois limites constatées, non contournables
 
 **Les widgets de la barre des tâches.** `TaskbarDa` est intercepté au niveau
 du noyau par le *User Choice Protection Driver* (`ucpd.sys`), introduit par
@@ -1060,6 +1103,11 @@ alors une autre image, qui laisse dépasser un bout du contenu, et celle-là
 ne passe pas par `Shell Icons`. La substitution est exacte mais partielle.
 Ce module est de niveau 2, en HKLM : un `apply` sans élévation ne le rejoue
 pas, et le journal le dit.
+
+**« Afficher le bureau » traverse la couche bureau.** Mesuré plutôt que
+supposé, après quatre correctifs retirés : le masquage se fait dans le
+compositeur, pas dans l'ordre des fenêtres. Détail dans la section de la
+couche bureau.
 
 **L'icône du bouton Démarrer.** Sondé : `twinui.pcshell.dll` ne contient
 aucune icône PE, et les 27 groupes d'`explorer.exe` sont des vestiges de

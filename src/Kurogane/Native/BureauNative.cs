@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -74,6 +75,29 @@ internal static class BureauNative
 
     private const int WM_WINDOWPOSCHANGING = 0x0046;
 
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr fenetre, uint relation);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr fenetre);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr fenetre);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr fenetre,
+        System.Text.StringBuilder nom, int taille);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr fenetre, int attribut,
+        out int valeur, int taille);
+
+    private const uint FenetreSuivante   = 2;   // GW_HWNDNEXT
+    private const uint FenetrePrecedente = 3;   // GW_HWNDPREV
+
+    private const int DwmMasquee = 14;          // DWMWA_CLOAKED
+
+    /// <summary>
     [StructLayout(LayoutKind.Sequential)]
     private struct WINDOWPOS
     {
@@ -258,6 +282,89 @@ internal static class BureauNative
     }
 
     /// <summary>
+    /// Un relevé de l'état de la couche, en une ligne.
+    ///
+    /// Posé le 17 décembre après deux hypothèses fausses sur « Afficher
+    /// le bureau » : ni les gardes de messages ni la correction d'ordre
+    /// d'empilement n'y ont changé quoi que ce soit. Plutôt qu'un
+    /// troisième pari, on regarde — visible, réduite, masquée par le
+    /// compositeur, et qui se trouve juste au-dessus dans la pile.
+    ///
+    /// DWMWA_CLOAKED est la piste que les deux premières tentatives ont
+    /// manquée : une fenêtre masquée par le compositeur reste « visible »
+    /// pour <c>IsWindowVisible</c> et garde son rang, mais n'est plus
+    /// dessinée. Rien, côté fenêtre, ne le laisse voir.
+    /// </summary>
+    internal static string Tracer(IntPtr couche)
+    {
+        if (couche == IntPtr.Zero) return "couche absente";
+
+        bool visible = IsWindowVisible(couche);
+        bool reduite = IsIconic(couche);
+
+        int masquee = 0;
+
+        if (DwmGetWindowAttribute(couche, DwmMasquee, out int valeur,
+                                  sizeof(int)) == 0)
+            masquee = valeur;
+
+        var (rang, total, rangProgman, rangsWorkerW) = Rangs(couche);
+
+        WindowNative.GetWindowRect(couche, out var rect);
+
+        string peintres = rangsWorkerW.Count == 0
+            ? "aucun"
+            : string.Join(",", rangsWorkerW);
+
+        return $"visible={visible} reduite={reduite} masqueeDWM={masquee} "
+             + $"rect={rect.Left},{rect.Top},{rect.Right - rect.Left}x{rect.Bottom - rect.Top} "
+             + $"rang={rang}/{total} progman={rangProgman} workerW={peintres} "
+             + $"dessus={Classe(GetWindow(couche, FenetrePrecedente))}";
+    }
+
+    /// <summary>
+    /// Le rang de la couche dans la pile, et celui des fenêtres qui
+    /// peignent le bureau.
+    ///
+    /// Le voisin immédiat ne suffisait pas : une fenêtre peut nous
+    /// recouvrir sans être collée à nous, et c'est exactement ce que la
+    /// première sonde ne pouvait pas voir. <c>EnumWindows</c> parcourt du
+    /// sommet vers le fond, donc un rang PLUS PETIT est plus haut.
+    /// </summary>
+    private static (int Rang, int Total, string Progman, List<int> WorkerW)
+        Rangs(IntPtr couche)
+    {
+        int rang = -1, total = 0, progman = -1;
+        var peintres = new List<int>();
+
+        IntPtr bureau = Progman();
+
+        EnumWindows((fenetre, _) =>
+        {
+            if (fenetre == couche) rang = total;
+            if (fenetre == bureau) progman = total;
+
+            if (Classe(fenetre) == "WorkerW") peintres.Add(total);
+
+            total++;
+            return true;
+        }, IntPtr.Zero);
+
+        return (rang, total, progman < 0 ? "absent" : progman.ToString(), peintres);
+    }
+
+    private static string Classe(IntPtr fenetre)
+    {
+        if (fenetre == IntPtr.Zero) return "(aucune)";
+
+        var nom = new System.Text.StringBuilder(128);
+
+        return GetClassName(fenetre, nom, nom.Capacity) > 0
+            ? nom.ToString()
+            : "(sans nom)";
+    }
+
+    /// <summary>
     /// Efface la couche du sélecteur de fenêtres. Un bureau n'est pas une
     /// application : le laisser dans Alt+Tab en ferait une fenêtre de plus.
     ///
@@ -289,6 +396,13 @@ internal static class BureauNative
     internal static IntPtr Filtrer(IntPtr fenetre, int message, IntPtr wparam,
                                    IntPtr lparam, ref bool traite)
     {
+        // Quatre tentatives ont été faites ici contre « Afficher le
+        // bureau », et les quatre ont été retirées : gardes de messages,
+        // correction d'ordre d'empilement, règle de rang. La sonde
+        // --tracer a tranché — la fenêtre reste visible, pleine taille,
+        // non masquée et au bon rang pendant le repli. Le masquage est
+        // l'œuvre du compositeur, hors de portée d'une API de fenêtre.
+        // Voir « Trois limites constatées » dans le README.
         if (message != WM_WINDOWPOSCHANGING) return IntPtr.Zero;
 
         IntPtr progman = Progman();

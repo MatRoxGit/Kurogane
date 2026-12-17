@@ -8,7 +8,7 @@ namespace Kurogane;
 
 internal static class Program
 {
-    private const string Version = "0.97.0";
+    private const string Version = "0.99.2";
 
     private static readonly IThemeModule[] Modules =
     {
@@ -400,13 +400,15 @@ internal static class Program
 
         if (chemin is null)
         {
-            Console.Error.WriteLine("Usage : kurogane bureau --theme <fichier.json>");
+            Console.Error.WriteLine("Usage : kurogane bureau --theme <fichier.json> [--tracer]");
             Console.Error.WriteLine("        kurogane bureau --reveiller");
             return 2;
         }
 
         using var journal = new Journal("bureau");
-        return Kurogane.Bureau.BureauApp.Executer(journal, ThemeDefinition.Load(chemin));
+
+        return Kurogane.Bureau.BureauApp.Executer(journal, ThemeDefinition.Load(chemin),
+                                                  Has(args, "--tracer"));
     }
 
     private static int CmdBarre(string[] args)

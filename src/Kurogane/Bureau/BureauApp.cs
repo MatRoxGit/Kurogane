@@ -30,7 +30,16 @@ public static class BureauApp
     /// </summary>
     private static int _endormie;
 
-    public static int Executer(Journal journal, ThemeDefinition theme)
+    /// <summary>
+    /// Vrai quand la couche relève son propre état à chaque tour de
+    /// veille. Diagnostic seulement : deux correctifs posés au jugé sur
+    /// « Afficher le bureau » n'ont rien changé, et regarder coûte moins
+    /// cher qu'un troisième pari.
+    /// </summary>
+    private static bool _tracer;
+
+    public static int Executer(Journal journal, ThemeDefinition theme,
+                               bool tracer = false)
     {
         journal.Step("Couche bureau Kurogane");
         journal.Info($"thème « {theme.Name} » v{theme.Version}");
@@ -74,8 +83,11 @@ public static class BureauApp
             var application = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
             var fenetre = new FenetreBureau(theme);
 
+            // Le message annonçait « CTRL+C POUR RENDRE », ce qui est faux
+            // dans la version fenêtrée : sans console, aucun Ctrl+C
+            // n'arrive. Le menu, lui, existe dans les deux.
             fenetre.Dire($"VUE WINDOWS EN SOMMEIL  //  {icones} ICÔNES  //  "
-                       + "CLIC DROIT POUR LE MENU  //  CTRL+C POUR RENDRE");
+                       + "CLIC DROIT POUR LE MENU ET POUR RENDRE");
 
             fenetre.SourceInitialized += (_, _) =>
             {
@@ -101,6 +113,16 @@ public static class BureauApp
             // certaines opérations sur le bureau, et deux secondes de
             // battement se voient — le bureau de Windows réapparaît le
             // temps d'un clignement.
+            _tracer = tracer;
+            _journal = journal;
+
+            if (tracer)
+            {
+                journal.Warn("Mode trace : un relevé par tour de veille.");
+                journal.Info("Déclenche « Afficher le bureau », puis Ctrl+C.");
+                journal.Blank();
+            }
+
             veille = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
             veille.Tick += (_, _) => Surveiller(fenetre);
             veille.Start();
@@ -161,6 +183,10 @@ public static class BureauApp
     /// Remet la vue en sommeil si elle est revenue, et recale la couche si
     /// l'écran virtuel a changé.
     /// </summary>
+    private static Journal? _journal;
+
+    private static string _dernierReleve = "";
+
     private static void Surveiller(Window fenetre)
     {
         IntPtr vue = BureauNative.VueIcones();
@@ -169,6 +195,19 @@ public static class BureauApp
 
         IntPtr couche = new WindowInteropHelper(fenetre).Handle;
         if (couche == IntPtr.Zero) return;
+
+        // Un relevé par tour serait illisible : seuls les changements
+        // comptent, et c'est le changement qu'on cherche.
+        if (_tracer)
+        {
+            string releve = BureauNative.Tracer(couche);
+
+            if (releve != _dernierReleve)
+            {
+                _dernierReleve = releve;
+                _journal?.Info(releve);
+            }
+        }
 
         var (x, y, largeur, hauteur) = BureauNative.Etendue();
 

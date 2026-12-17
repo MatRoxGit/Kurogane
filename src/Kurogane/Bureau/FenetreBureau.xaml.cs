@@ -1229,6 +1229,15 @@ public partial class FenetreBureau : Window
                 Entree("ANNULER", "Ctrl+Z", async () => await Annuler()),
                 Entree("COLLER", "Ctrl+V", async () => await Coller()),
                 Trait(),
+
+                // La seule sortie propre. Ctrl+C n'en est une que lancée
+                // depuis un terminal : la version fenêtrée n'a pas de
+                // console, et la barre d'état annonçait pourtant une porte
+                // qui n'existait pas. Fermer la fenêtre réveille la vue de
+                // Windows par le chemin ordinaire — le « finally » de
+                // BureauApp.
+                Entree("RENDRE LE BUREAU DE WINDOWS", null, Close),
+                Trait(),
             };
 
             ((MenuItem)notres[4]).IsEnabled = _retours.Count > 0;
