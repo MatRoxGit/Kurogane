@@ -34,6 +34,18 @@ public static class BarreApp
 
     public static int Executer(Journal journal, ThemeDefinition theme)
     {
+        // Un seul exemplaire. L'installateur lance la pièce, la clé Run
+        // la relance à l'ouverture de session, et rien n'empêche un
+        // lancement à la main par-dessus : deux barres superposées
+        // ressemblent à une panne.
+        using var verrou = Unique.Prendre("barre");
+
+        if (!verrou.Obtenu)
+        {
+            journal.Warn("Une autre instance tourne déjà : celle-ci s'arrête.");
+            return 0;
+        }
+
         var config = theme.Barre ?? new BarreSection();
 
         journal.Step("Barre des tâches Kurogane");

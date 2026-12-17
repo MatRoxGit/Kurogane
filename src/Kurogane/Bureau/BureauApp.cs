@@ -41,6 +41,18 @@ public static class BureauApp
     public static int Executer(Journal journal, ThemeDefinition theme,
                                bool tracer = false)
     {
+        // Un seul exemplaire. L'installateur lance la pièce, la clé Run
+        // la relance à l'ouverture de session, et rien n'empêche un
+        // lancement à la main par-dessus : deux barres superposées
+        // ressemblent à une panne.
+        using var verrou = Unique.Prendre("bureau");
+
+        if (!verrou.Obtenu)
+        {
+            journal.Warn("Une autre instance tourne déjà : celle-ci s'arrête.");
+            return 0;
+        }
+
         journal.Step("Couche bureau Kurogane");
         journal.Info($"thème « {theme.Name} » v{theme.Version}");
         journal.Blank();

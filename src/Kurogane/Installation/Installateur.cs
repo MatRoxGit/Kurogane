@@ -136,7 +136,12 @@ internal static class Installateur
 
         // Les fichiers d'abord : le thème qu'on va appliquer est celui de
         // la destination, et ses chemins n'ont de sens qu'une fois posé.
-        if (commit && !Copier(journal, source)) return 1;
+        if (commit)
+        {
+            Arreter(journal);
+
+            if (!Copier(journal, source)) return 1;
+        }
 
         string installe = Path.Combine(Racine, "themes", Path.GetFileName(theme));
 
@@ -162,28 +167,95 @@ internal static class Installateur
 
         var planned = Program.Planifier(definition, journal);
 
-        if (planned.Count == 0)
+        // Le rappel au système est fait ICI et non par le socle.
+        //
+        // Réinstaller sur une machine déjà à jour ne changeait rien de
+        // visible : le plan étant vide, le socle sortait par « déjà dans
+        // l'état visé » sans prévenir Windows. Or relancer une
+        // installation veut dire reposer l'état, que le registre ait
+        // bougé ou non — les fichiers, eux, viennent d'être recopiés, et
+        // le cache d'icônes garde les anciennes images.
+        int code = planned.Count == 0
+            ? Vide(journal, commit)
+            : Program.Execute(definition.Name, planned, commit, journal, null);
+
+        if (code != 0 || !commit) return code;
+
+        Program.Notifier(definition, journal);
+
+        if (retenues.Any(p => p.Cle == "demarrage")) Lancer(journal);
+
+        journal.Step("Installé");
+        journal.Info($"Dossier : {Racine}");
+        journal.Info("Désinstaller : kurogane desinstaller --commit");
+
+        return 0;
+    }
+
+    /// <summary>
+    /// Démarre la barre et la couche bureau sans attendre l'ouverture de
+    /// session suivante.
+    ///
+    /// Sans ça, cocher « barre et bureau », cliquer INSTALLER et ne rien
+    /// voir : l'installation venait en plus de redémarrer l'Explorateur,
+    /// qui remettait la barre et le bureau de Windows en place. Personne
+    /// n'a envie de fermer sa session pour voir le résultat de ce qu'il
+    /// vient d'installer.
+    ///
+    /// Le doublon est écarté par les pièces elles-mêmes : chacune prend
+    /// un verrou nommé et s'arrête si une autre le tient déjà.
+    /// </summary>
+    private static void Lancer(Journal journal)
+    {
+        string exe = Path.Combine(Racine, "kuroganew.exe");
+        string theme = Path.Combine(Racine, "themes");
+
+        if (!File.Exists(exe))
         {
-            journal.Warn("Aucune modification à appliquer.");
-            journal.Blank();
-            journal.Ok(commit ? "Fichiers installés." : "Rien n'a été écrit.");
-            return 0;
+            journal.Warn("kuroganew.exe introuvable : les pièces ne sont pas lancées.");
+            return;
         }
 
-        return Program.Execute(definition.Name, planned, commit, journal,
-            j =>
-            {
-                // Le rappel des modules D'ABORD : c'est lui qui prévient le
-                // shell, repose le fond d'écran, purge le cache d'icônes et
-                // redémarre l'Explorateur. La première version de cette
-                // coquille l'avait remplacé par les trois lignes qui
-                // suivent, et l'installation ne se voyait nulle part.
-                Program.Notifier(definition, j);
+        string? fichier = Directory.Exists(theme)
+            ? Directory.GetFiles(theme, "*.json").FirstOrDefault()
+            : null;
 
-                j.Step("Installé");
-                j.Info($"Dossier : {Racine}");
-                j.Info("Désinstaller : kurogane desinstaller --commit");
-            });
+        if (fichier is null)
+        {
+            journal.Warn("Aucun thème installé : les pièces ne sont pas lancées.");
+            return;
+        }
+
+        foreach (string piece in new[] { "barre", "bureau" })
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = exe,
+                    Arguments = $"{piece} --theme \"{fichier}\"",
+                    WorkingDirectory = Racine,
+                    UseShellExecute = false,
+                });
+
+                journal.Ok($"{piece} lancée.");
+            }
+            catch (Exception ex)
+            {
+                journal.Warn($"{piece} non lancée : {ex.Message}");
+            }
+        }
+    }
+
+    private static int Vide(Journal journal, bool commit)
+    {
+        journal.Warn("Aucune clé à écrire : le registre est déjà à l'état visé.");
+        journal.Info(commit
+            ? "Les fichiers ont été recopiés et l'état va être reposé."
+            : "Rien n'a été écrit.");
+        journal.Blank();
+
+        return 0;
     }
 
     /// <summary>
@@ -282,6 +354,102 @@ internal static class Installateur
 
         Console.WriteLine();
         return retenues;
+    }
+
+    /// <summary>
+    /// Arrête les pièces qui tournent depuis le dossier d'installation.
+    ///
+    /// Sans ça, réinstaller par-dessus une barre en cours échoue :
+    /// Windows refuse d'écraser un exécutable en cours d'exécution, et
+    /// la copie s'arrête au milieu.
+    ///
+    /// Fermeture et non arrêt brutal, pour une raison précise : la
+    /// couche bureau RÉVEILLE la vue de Windows dans son « finally ».
+    /// Tuée, elle laisserait le bureau endormi et l'utilisateur sans
+    /// icônes — un dégât qu'une réinstallation n'a aucune raison de
+    /// causer. L'arrêt brutal reste en dernier recours, et il est dit.
+    ///
+    /// Seules les pièces de CE dossier sont touchées : une copie lancée
+    /// d'ailleurs ne gêne pas la nôtre, et l'arrêter serait un excès de
+    /// zèle.
+    /// </summary>
+    private static void Arreter(Journal journal)
+    {
+        var pieces = new List<System.Diagnostics.Process>();
+        int opaques = 0;
+
+        foreach (var processus in System.Diagnostics.Process.GetProcessesByName("kuroganew"))
+        {
+            try
+            {
+                string? chemin = processus.MainModule?.FileName;
+
+                if (chemin is not null
+                    && chemin.StartsWith(Racine, StringComparison.OrdinalIgnoreCase))
+                    pieces.Add(processus);
+            }
+            catch (Exception)
+            {
+                // Lire le module d'un processus ÉLEVÉ est refusé à un
+                // processus ordinaire. On ne sait donc pas d'où il vient,
+                // et on ne pourrait pas le fermer de toute façon : Windows
+                // interdit d'envoyer un message à une fenêtre de niveau
+                // d'intégrité supérieur. Compté et signalé, pas ignoré —
+                // c'est exactement ce qui faisait échouer la copie sans
+                // qu'on sache pourquoi.
+                opaques++;
+            }
+        }
+
+        journal.Step("Pièces en cours depuis le dossier d'installation");
+
+        if (opaques > 0)
+        {
+            journal.Warn($"{opaques} processus kuroganew hors de portée.");
+            journal.Info("Ils tournent avec des droits plus élevés que cet");
+            journal.Info("installateur, qui ne peut ni les lire ni les fermer.");
+            journal.Info("Ferme-les et relance-les depuis un terminal ORDINAIRE :");
+            journal.Info("la barre et la couche bureau n'ont aucun besoin de");
+            journal.Info("droits administrateur, et en ont plusieurs inconvénients.");
+            journal.Blank();
+        }
+
+        if (pieces.Count == 0)
+        {
+            // Le silence serait ambigu : « rien à arrêter » et « je n'ai
+            // pas regardé » se ressemblent trop quand la copie échoue
+            // juste après sur un fichier verrouillé.
+            if (opaques == 0) journal.Info("aucune — rien à arrêter.");
+
+            journal.Blank();
+            return;
+        }
+
+        foreach (var processus in pieces)
+        {
+            try
+            {
+                if (processus.CloseMainWindow() && processus.WaitForExit(4000))
+                {
+                    journal.Ok($"pid {processus.Id} — fermé proprement");
+                    continue;
+                }
+
+                journal.Warn($"pid {processus.Id} — ne répond pas, arrêt forcé");
+                processus.Kill();
+                processus.WaitForExit(2000);
+            }
+            catch (Exception ex)
+            {
+                journal.Warn($"pid {processus.Id} — {ex.Message}");
+            }
+            finally
+            {
+                processus.Dispose();
+            }
+        }
+
+        journal.Blank();
     }
 
     /// <summary>
