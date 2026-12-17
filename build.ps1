@@ -68,9 +68,30 @@ if ($LASTEXITCODE -ne 0) { throw 'Publication fenetree echouee.' }
 # zero la prochaine compilation ordinaire, sans qu'on comprenne pourquoi.
 Vider (Join-Path $source 'obj')
 
+# Le theme et les ressources accompagnent les executables.
+#
+# Ils ne l'ont pas toujours fait, et le 17 decembre ca s'est paye : un
+# reglage ajoute au theme etait invisible sur la machine d'essai, parce
+# que seuls les .exe y avaient ete copies. Le registre stocke le chemin
+# du theme, pas son contenu, donc rien ne signalait l'ecart - l'outil
+# repondait simplement "non concerne par ce theme".
+#
+# dist\ doit donc etre deployable tel quel : c'est aussi ce dont
+# l'empaquetage aura besoin.
+foreach ($dossier in @('themes', 'assets')) {
+    $de   = Join-Path $PSScriptRoot $dossier
+    $vers = Join-Path $sortie $dossier
+
+    if (-not (Test-Path $de)) { continue }
+
+    Vider $vers
+    Copy-Item $de $vers -Recurse -Force
+}
+
 Write-Host ''
 Get-ChildItem $sortie -Filter 'kurogane*.exe' |
     Select-Object Name, @{N = 'Mo'; E = { [math]::Round($_.Length / 1MB, 1) } } |
     Format-Table -AutoSize
 
-Write-Host "Les deux executables sont dans $sortie" -ForegroundColor Green
+Write-Host "Tout est dans $sortie - executables, themes et assets." -ForegroundColor Green
+Write-Host "Copie ce dossier entier sur la machine cible." -ForegroundColor DarkGray

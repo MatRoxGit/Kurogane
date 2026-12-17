@@ -7,8 +7,16 @@ namespace Kurogane.Modules;
 /// <summary>
 /// Désigne Kurogane comme ouvreur de dossiers.
 ///
-/// Trois clés en HKCU, sans élévation, établies par
-/// <c>probe-explorateur --ouverture</c> le 2 novembre 2026 :
+/// Quinze clés en HKCU, sans élévation : trois pour les dossiers,
+/// établies par <c>probe-explorateur --ouverture</c> le 2 novembre 2026,
+/// puis trois par nœud de l'espace de noms, vérifiées le 11 décembre.
+///
+/// Le thème commande le module par <c>explorateur.defaut</c>, donc
+/// <c>apply</c> pose la désignation et <c>restore</c> la retire avec le
+/// reste. La commande <c>explorateur --defaut</c> fait la même chose en
+/// passant outre le thème, pour l'essayer sans l'y inscrire.
+///
+/// Pour les dossiers :
 ///
 /// <code>
 /// Directory\shell                    (défaut) = kurogane

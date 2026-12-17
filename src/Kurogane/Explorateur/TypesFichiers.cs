@@ -1,3 +1,5 @@
+using System.IO;
+
 namespace Kurogane.Explorateur;
 
 /// <summary>
@@ -130,7 +132,7 @@ internal static class TypesFichiers
         // La racine d'un lecteur est un dossier au sens du système, mais
         // pas à l'œil : sous « Ce PC », six dossiers identiques ne disent
         // pas lequel est le disque dur et lequel la clé USB.
-        if (Lecteur(entree.Chemin)) return "lecteur";
+        if (Lecteur(entree.Chemin)) return IconeLecteur(entree.Chemin);
 
         if (entree.Virtuel && Noeud(entree.Chemin) is { } propre) return propre;
 
@@ -145,6 +147,37 @@ internal static class TypesFichiers
     private static bool Lecteur(string chemin) =>
         chemin.Length == 3 && char.IsLetter(chemin[0])
         && chemin[1] == ':' && (chemin[2] == '\\' || chemin[2] == '/');
+
+    /// <summary>
+    /// L'icône d'un lecteur selon sa nature.
+    ///
+    /// Windows distingue ces natures et les montre ; les confondre toutes
+    /// sous un même disque perdrait une information que l'utilisateur lit
+    /// d'un coup d'œil. Le volet gauche le faisait déjà pour ses racines,
+    /// la grille ne le faisait pas.
+    ///
+    /// Interroger le lecteur peut échouer — un lecteur réseau déconnecté,
+    /// un lecteur optique vide — et un listage ne doit pas se briser pour
+    /// une icône.
+    /// </summary>
+    private static string IconeLecteur(string racine)
+    {
+        try
+        {
+            return new DriveInfo(racine).DriveType switch
+            {
+                DriveType.Removable => "cle-usb",
+                DriveType.CDRom     => "lecteur-optique",
+                DriveType.Network   => "lecteur-reseau",
+                DriveType.Ram       => "image-disque",
+                _                   => "lecteur",
+            };
+        }
+        catch (Exception)
+        {
+            return "lecteur";
+        }
+    }
 
     private static string? Noeud(string analyse)
     {
@@ -166,6 +199,10 @@ internal static class TypesFichiers
         Familles.Select(f => f.Icone)
                 .Concat(NoeudsConnus.Select(n => n.Icone))
                 .Append("lecteur")
+                .Append("cle-usb")
+                .Append("lecteur-optique")
+                .Append("lecteur-reseau")
+                .Append("image-disque")
                 .Append(Generique)
                 .Append(Dossier)
                 .Distinct();

@@ -1,6 +1,6 @@
 ﻿{
   "name": "Kurogane Obsidian",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "author": "Mathieu",
   "darkMode": {
     "apps": true,
@@ -73,6 +73,7 @@
     ]
   },
   "explorateur": {
+    "defaut": true,
     "ouvertureSimpleClic": false,
     "afficherCaches": true,
     "afficherSysteme": true

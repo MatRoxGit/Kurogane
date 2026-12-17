@@ -221,7 +221,7 @@ l'élévation ne la garantissant pas.
 
 La section `icons` accepte quinze entrées ; l'exemple n'en montre que six.
 
-Quatre sections supplémentaires, facultatives, n'interviennent pas dans
+Trois sections supplémentaires, facultatives, n'interviennent pas dans
 `apply` : elles décrivent des effets posés à chaud ou l'apparence de
 fenêtres que Kurogane dessine lui-même.
 
@@ -230,7 +230,23 @@ fenêtres que Kurogane dessine lui-même.
 | `barre`        | `barre`                     | nœud, état, suffixe de date et épingles de la barre Kurogane |
 | `fenetres`     | `barre`, `probe-chrome`     | `coinsCarres`, `barreTitre`, `texteTitre`, `bordure` |
 | `contraste`    | `contraste`                 | la palette du thème de contraste, décrite en rôles |
-| `explorateur`  | `explorateur`               | `ouvertureSimpleClic` |
+
+La section `explorateur` est à cheval sur les deux : la fenêtre y lit son
+comportement, et `apply` y lit **`defaut`**.
+
+```json
+"explorateur": {
+  "defaut": true,
+  "ouvertureSimpleClic": false,
+  "afficherCaches": true,
+  "afficherSysteme": true
+}
+```
+
+`defaut` désigne Kurogane comme ouvreur de dossiers et des nœuds de
+l'espace de noms. Il relève du socle comme le reste : `apply` le pose,
+`restore --last --commit` le retire. Absent ou faux, le double-clic reste à
+l'Explorateur de Windows.
 
 ```json
 "fenetres": {
@@ -783,6 +799,8 @@ largeurs suivent la colonne déplacée, sinon l'échange ressemblerait à un
 redimensionnement ; les poignées restent à l'emplacement, puisque c'est un
 bord qu'on tire et non une donnée.
 
+![L'explorateur en mode liste](docs/apercu-explorateur-liste.png)
+
 Le grossissement va de 80 à 200 %, par le curseur de la barre d'état ou
 `Ctrl+molette`. Il porte sur l'en-tête **et** sur la liste, sinon les
 colonnes cesseraient de tomber en face. Transformation de mise en page et
@@ -814,13 +832,22 @@ individuelle, et chaque déplacement devra être journalisé et défaisable.
 
 ## Kurogane comme ouvreur de dossiers
 
+Le thème le porte, par `explorateur.defaut` : `apply` pose la désignation,
+`restore --last --commit` la retire, comme pour tout le reste.
+
+```
+kurogane apply --theme themes\kurogane-obsidian.json --commit
+```
+
+Une commande séparée fait la même chose sans toucher au thème, pour
+l'essayer ou pour un thème qui ne la demande pas :
+
 ```
 kurogane explorateur --defaut --theme themes\kurogane-obsidian.json --commit
 ```
 
-Un double-clic sur un dossier ouvre alors l'explorateur Kurogane. Trois clés
-en HKCU, sans élévation, par le socle — donc `restore --last --commit`
-défait tout.
+Un double-clic sur un dossier ouvre alors l'explorateur Kurogane. Des clés
+en HKCU, sans élévation, par le socle — donc tout se défait.
 
 **Ce qui compte est la désignation du verbe, pas son nom.**
 `HKLM\Software\Classes\Directory\shell` vaut `none` : Windows déclare
