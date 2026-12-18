@@ -76,8 +76,10 @@ public partial class FenetreInstallateur : Window
         BtnFermer.Click  += (_, _) => Close();
         BtnQuitter.Click += (_, _) => Close();
 
-        BtnSimuler.Click   += async (_, _) => await Lancer(commit: false);
-        BtnInstaller.Click += async (_, _) => await Lancer(commit: true);
+        BtnSimuler.Click   += async (_, _) => { Desarmer(); await Lancer(commit: false); };
+        BtnInstaller.Click += async (_, _) => { Desarmer(); await Lancer(commit: true); };
+
+        BtnDesinstaller.Click += async (_, _) => await Retirer();
     }
 
     /// <summary>
@@ -86,7 +88,58 @@ public partial class FenetreInstallateur : Window
     private List<string> Retenues() =>
         _cases.Where(p => p.Value.IsChecked == true).Select(p => p.Key).ToList();
 
-    private async Task Lancer(bool commit)
+    /// <summary>
+    /// Désinstalle, en deux clics.
+    ///
+    /// Le premier arme, le second exécute. Une confirmation dans le
+    /// bouton plutôt qu'une boîte de dialogue : celle de Windows porte
+    /// son propre habillage et jurerait au milieu de cette fenêtre, et
+    /// la question — « es-tu sûr ? » — ne vaut pas une fenêtre de plus.
+    ///
+    /// Toute autre action désarme : revenir à SIMULER après avoir frôlé
+    /// DÉSINSTALLER ne doit pas laisser le bouton chargé.
+    /// </summary>
+    private bool _arme;
+
+    private async Task Retirer()
+    {
+        if (_travaille) return;
+
+        if (!_arme)
+        {
+            _arme = true;
+            BtnDesinstaller.Content = "CONFIRMER ?";
+            BtnDesinstaller.Foreground =
+                (System.Windows.Media.Brush)FindResource("Rouge");
+
+            Sortie.Clear();
+            Sortie.AppendText(
+                "La désinstallation va arrêter les pièces, défaire toutes les"
+                + Environment.NewLine
+                + "clés posées depuis le premier jour, et supprimer les fichiers"
+                + Environment.NewLine
+                + "installés. Les journaux sont conservés." + Environment.NewLine
+                + Environment.NewLine
+                + "Clique à nouveau pour confirmer, ou SIMULER pour renoncer.");
+
+            return;
+        }
+
+        Desarmer();
+        await Lancer(commit: true, retirer: true);
+    }
+
+    private void Desarmer()
+    {
+        if (!_arme) return;
+
+        _arme = false;
+        BtnDesinstaller.Content = "DÉSINSTALLER";
+        BtnDesinstaller.Foreground =
+            (System.Windows.Media.Brush)FindResource("TexteVif");
+    }
+
+    private async Task Lancer(bool commit, bool retirer = false)
     {
         if (_travaille) return;
 
@@ -94,6 +147,7 @@ public partial class FenetreInstallateur : Window
 
         BtnSimuler.IsEnabled = false;
         BtnInstaller.IsEnabled = false;
+        BtnDesinstaller.IsEnabled = false;
 
         Sortie.Clear();
 
@@ -115,12 +169,15 @@ public partial class FenetreInstallateur : Window
             code = await Task.Run(() =>
             {
                 using var journal = new Journal(
-                    commit ? "installer" : "installer-simulation");
+                    retirer ? "desinstaller"
+                            : commit ? "installer" : "installer-simulation");
 
                 journal.Echo = Afficher;
 
-                return Installateur.Installer(journal, _theme, commit,
-                                              tout: false, choix: choix);
+                return retirer
+                    ? Installateur.Desinstaller(journal, commit: true)
+                    : Installateur.Installer(journal, _theme, commit,
+                                             tout: false, choix: choix);
             });
         }
         catch (Exception ex)
@@ -132,6 +189,7 @@ public partial class FenetreInstallateur : Window
         _travaille = false;
 
         BtnSimuler.IsEnabled = true;
+        BtnDesinstaller.IsEnabled = true;
 
         // Après une installation réussie, réinstaller par-dessus n'a pas
         // de sens tant que rien n'a changé : le bouton reste, mais la

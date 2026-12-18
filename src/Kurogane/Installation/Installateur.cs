@@ -421,6 +421,11 @@ internal static class Installateur
             // juste après sur un fichier verrouillé.
             if (opaques == 0) journal.Info("aucune — rien à arrêter.");
 
+            // Même sans pièce à arrêter, la vue peut être endormie : une
+            // couche tuée lors d'une session précédente, ou un processus
+            // élevé hors de portée.
+            Reveiller(journal);
+
             journal.Blank();
             return;
         }
@@ -429,13 +434,19 @@ internal static class Installateur
         {
             try
             {
-                if (processus.CloseMainWindow() && processus.WaitForExit(4000))
+                // CloseMainWindow ne voit pas ces fenêtres : elles sont
+                // déclarées fenêtres-outils, et .NET ne les reconnaît pas
+                // comme fenêtre principale. On s'adresse donc à chacune.
+                int demandes = ArretNative.Fermer(processus.Id);
+
+                if (demandes > 0 && processus.WaitForExit(6000))
                 {
                     journal.Ok($"pid {processus.Id} — fermé proprement");
                     continue;
                 }
 
-                journal.Warn($"pid {processus.Id} — ne répond pas, arrêt forcé");
+                journal.Warn($"pid {processus.Id} — {demandes} fenêtre(s) "
+                           + "sollicitée(s) sans réponse, arrêt forcé");
                 processus.Kill();
                 processus.WaitForExit(2000);
             }
@@ -449,7 +460,39 @@ internal static class Installateur
             }
         }
 
+        Reveiller(journal);
+
         journal.Blank();
+    }
+
+    /// <summary>
+    /// S'assure que la vue des icônes de Windows est réveillée.
+    ///
+    /// La couche bureau la rend elle-même dans son <c>finally</c>, mais
+    /// ce <c>finally</c> ne s'exécute pas quand il a fallu la tuer. La
+    /// première désinstallation se passait bien et la seconde laissait
+    /// un bureau sans icônes : la différence tenait à la façon dont la
+    /// pièce s'était arrêtée, ce dont la désinstallation n'a pas à
+    /// dépendre.
+    ///
+    /// Sans effet si la vue est déjà visible — réafficher une fenêtre
+    /// affichée ne fait rien — donc inconditionnel.
+    /// </summary>
+    private static void Reveiller(Journal journal)
+    {
+        try
+        {
+            IntPtr vue = Kurogane.Native.BureauNative.VueIcones();
+
+            if (vue == IntPtr.Zero) return;
+
+            Kurogane.Native.BureauNative.Reveiller(vue);
+            journal.Ok("Vue des icônes de Windows rendue.");
+        }
+        catch (Exception ex)
+        {
+            journal.Warn($"Réveil du bureau : {ex.Message}");
+        }
     }
 
     /// <summary>
@@ -529,37 +572,88 @@ internal static class Installateur
     // ----------------------------------------------------- désinstallation
 
     /// <summary>
-    /// Retire les fichiers installés. Les clés, elles, se défont par
-    /// <c>restore</c> : il y a un point de restauration par application,
-    /// et c'est lui qui sait ce qui a été écrit.
+    /// Retire Kurogane : les pièces, les clés, puis les fichiers.
     ///
-    /// Les deux ne sont pas fusionnés, et c'est voulu. Supprimer des
-    /// fichiers est irréversible ; défaire des clés ne l'est pas. Les
-    /// mêler dans une seule commande ferait porter à la seconde le risque
-    /// de la première.
+    /// L'ordre n'est pas négociable, et c'est tout l'intérêt d'en faire
+    /// un seul geste. Les pièces d'abord, parce que la couche bureau
+    /// réveille la vue de Windows en se fermant et qu'un exécutable en
+    /// cours ne s'efface pas. Les clés ensuite, tant que les points de
+    /// restauration existent encore — ils vivent dans le dossier qu'on
+    /// s'apprête à supprimer. Les fichiers en dernier.
+    ///
+    /// Avant, il fallait connaître trois commandes et leur ordre, et
+    /// rien ne le disait. Un mod qu'on ne sait pas retirer simplement
+    /// n'est pas livrable.
+    ///
+    /// Les journaux survivent : celui de la désinstallation s'écrit
+    /// pendant qu'elle se déroule, et c'est la seule trace qui restera
+    /// si quelque chose a mal tourné.
     /// </summary>
     internal static int Desinstaller(Journal journal, bool commit)
     {
-        journal.Step("Désinstallation");
-
-        if (!Directory.Exists(Racine))
-        {
-            journal.Warn($"Rien d'installé dans {Racine}.");
-            return 0;
-        }
-
+        journal.Step("Désinstallation de Kurogane");
         journal.Info($"Dossier : {Racine}");
         journal.Blank();
-        journal.Warn("Les clés de registre ne sont PAS retirées ici.");
-        journal.Info("Elles se défont par : kurogane restore --last --commit");
-        journal.Info("À faire AVANT de supprimer les fichiers : le point de");
-        journal.Info("restauration référence des icônes de ce dossier.");
+
+        var points = Snapshot.ListAll()
+                             .OrderByDescending(p => p.Snap.Id)
+                             .ToList();
+
+        int cles = points.Sum(p => p.Snap.Changes.Count);
+
+        journal.Info($"{points.Count} point(s) de restauration, {cles} clé(s) à défaire.");
+        journal.Info(Directory.Exists(Racine)
+            ? "Les fichiers installés seront supprimés, sauf les journaux."
+            : "Aucun fichier installé à supprimer.");
         journal.Blank();
 
         if (!commit)
         {
-            journal.Warn("SIMULATION — rien n'a été supprimé.");
-            journal.Info("Relancer avec --commit pour supprimer le dossier.");
+            journal.Warn("SIMULATION — rien n'a été défait ni supprimé.");
+            journal.Info("Relancer avec --commit pour désinstaller.");
+            return 0;
+        }
+
+        Arreter(journal);
+
+        // --- les clés, du plus récent au plus ancien ---------------------
+        //
+        // Chaque point enregistre l'état d'AVANT son application. Les
+        // remonter dans l'ordre inverse de leur pose ramène à l'état
+        // initial ; les prendre dans l'autre sens réécrirait des valeurs
+        // intermédiaires par-dessus les originales.
+        if (points.Count > 0)
+        {
+            journal.Step("Retour de l'état du système");
+
+            int defaites = 0, echecs = 0;
+
+            foreach (var (_, point) in points)
+                foreach (var changement in Enumerable.Reverse(point.Changes))
+                {
+                    try { Changes.Revert(changement); defaites++; }
+                    catch (Exception ex)
+                    {
+                        echecs++;
+                        journal.Error($"{changement.Target} : {ex.Message}");
+                    }
+                }
+
+            journal.Ok($"{defaites} clé(s) défaite(s)"
+                     + (echecs > 0 ? $", {echecs} en échec" : ""));
+
+            Kurogane.Native.NativeMethods.BroadcastThemeChange();
+            Kurogane.Native.NativeMethods.RefreshShellIcons();
+
+            journal.Ok("Shell prévenu.");
+            journal.Blank();
+        }
+
+        // --- les fichiers ------------------------------------------------
+        if (!Directory.Exists(Racine))
+        {
+            journal.Step("Terminé.");
+            journal.Info("Rien à supprimer : aucun fichier installé.");
             return 0;
         }
 
@@ -567,21 +661,45 @@ internal static class Installateur
                 Path.GetDirectoryName(Environment.ProcessPath ?? "")?.TrimEnd('\\'),
                 Racine.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
         {
-            journal.Error("L'outil tourne depuis le dossier à supprimer.");
-            journal.Info("Relancer la désinstallation depuis une copie ailleurs.");
-            return 1;
-        }
-
-        try
-        {
-            Directory.Delete(Racine, recursive: true);
-            journal.Ok("Dossier supprimé.");
+            journal.Warn("L'outil tourne depuis le dossier à supprimer.");
+            journal.Info("Les clés sont défaites ; les fichiers restent.");
+            journal.Info("Relance la désinstallation depuis une copie ailleurs,");
+            journal.Info($"ou supprime {Racine} à la main.");
             return 0;
         }
-        catch (Exception ex)
+
+        journal.Step("Suppression des fichiers");
+
+        int supprimes = 0;
+
+        foreach (string entree in Directory.GetFileSystemEntries(Racine))
         {
-            journal.Error($"{ex.GetType().Name} : {ex.Message}");
-            return 1;
+            // Les journaux restent : celui de cette désinstallation s'y
+            // écrit en ce moment même.
+            if (string.Equals(Path.GetFileName(entree), "logs",
+                              StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            try
+            {
+                if (Directory.Exists(entree)) Directory.Delete(entree, recursive: true);
+                else File.Delete(entree);
+
+                supprimes++;
+            }
+            catch (Exception ex)
+            {
+                journal.Warn($"{Path.GetFileName(entree)} : {ex.Message}");
+            }
         }
+
+        journal.Ok($"{supprimes} élément(s) supprimé(s).");
+        journal.Blank();
+        journal.Step("Terminé.");
+        journal.Info("Les journaux sont conservés.");
+        journal.Info("Un redémarrage de l'Explorateur achèvera le retour visuel :");
+        journal.Info("  Stop-Process -Name explorer");
+
+        return 0;
     }
 }

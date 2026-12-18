@@ -235,6 +235,11 @@
             <!-- Actions -->
             <StackPanel Grid.Row="5" Orientation="Horizontal"
                         HorizontalAlignment="Right" Margin="16">
+                <Button x:Name="BtnDesinstaller" Style="{StaticResource Action}"
+                        Content="DÉSINSTALLER" Margin="0" />
+
+                <Rectangle Width="1" Margin="16,4" Fill="{DynamicResource Soudure}" />
+
                 <Button x:Name="BtnSimuler" Style="{StaticResource Action}"
                         Content="SIMULER" />
                 <Button x:Name="BtnInstaller" Style="{StaticResource Action}"

@@ -8,7 +8,7 @@ namespace Kurogane;
 
 internal static class Program
 {
-    private const string Version = "0.99.16";
+    private const string Version = "0.99.19";
 
     private static readonly IThemeModule[] Modules =
     {
@@ -1318,10 +1318,13 @@ internal static class Program
                   Tout passe par le socle : restore --last --commit defait.
 
               desinstaller [--commit]
-                  Supprime le dossier d'installation. Les cles de registre
-                  ne sont PAS retirees ici — elles se defont par restore,
-                  qui doit etre lance AVANT : le point de restauration
-                  reference des icones de ce dossier.
+                  Retire Kurogane en un geste : arrete les pieces, defait
+                  toutes les cles posees depuis le premier jour, supprime
+                  les fichiers installes. Les journaux sont conserves.
+                  L'ordre compte et c'est pourquoi c'est une commande :
+                  la couche bureau reveille la vue de Windows en se
+                  fermant, un executable en cours ne s'efface pas, et les
+                  points de restauration vivent dans le dossier supprime.
 
               bureau --theme <fichier.json> [--tracer]
               bureau --reveiller
