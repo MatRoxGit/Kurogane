@@ -5,6 +5,10 @@ Personnalisation visuelle de Windows 11, entièrement réversible.
 Kurogane applique un thème décrit dans un fichier JSON — mode sombre, couleur
 d'accent, fond d'écran, icônes du shell, barre des tâches et menu Démarrer.
 
+Il s'installe et se retire en un bouton : la désinstallation arrête ce qui
+tourne, défait toutes les clés posées depuis le premier jour, et supprime
+ses fichiers.
+
 **L'application d'un thème ne touche à aucun fichier système** : uniquement des
 clés de registre et des `desktop.ini`. Une commande distincte, qui n'est
 appelée par aucun module de thème et exige une double autorisation explicite,
@@ -192,6 +196,89 @@ une invite administrateur. Sans élévation, l'outil l'annonce avant de poser le
 point de restauration et n'écrit rien : la permission est vérifiée clé par clé,
 l'élévation ne la garantissant pas.
 
+## Installer et retirer
+
+```
+kuroganew.exe installer --theme themes\kurogane-obsidian.json
+```
+
+Une fenêtre, quatre cases, et le journal qui défile pendant que ça
+travaille. `kurogane.exe` pose les mêmes questions dans le terminal, et
+`--tout` les retient sans rien demander. Le moteur est le même : la fenêtre
+ne fait que lui passer quatre booléens.
+
+Les pièces proposées : l'apparence du système, les icônes du shell,
+l'explorateur par défaut, et le lancement de la barre et du bureau à
+l'ouverture de session.
+
+### Pourquoi une installation
+
+Le registre et les `desktop.ini` stockent des chemins **absolus** vers les
+icônes. Tant que l'outil tourne depuis son dossier de compilation, c'est ce
+dossier qui est inscrit partout, et le déplacer casse tout en silence.
+
+La correction n'a rien demandé de particulier : un thème résout ses chemins
+relatifs depuis **son** dossier. Posé dans `%LOCALAPPDATA%\Kurogane\themes\`,
+à côté des ressources, il écrit déjà les bons chemins. Il suffisait de cesser
+de travailler depuis le dossier de compilation.
+
+`%LOCALAPPDATA%` et non `Program Files` : tout ce que l'outil écrit par
+défaut est en HKCU, pour l'utilisateur courant, sans élévation. S'installer à
+l'échelle de la machine demanderait des droits que le reste du projet se
+refuse.
+
+### Rien ne sort du socle
+
+L'installateur **compose** le thème selon les choix. Les sections étant
+nullables, écarter une pièce revient à annuler sa section, et son module se
+déclare « non concerné ». Aucun mécanisme parallèle, aucune liste de modules
+à tenir en double. La planification et le rappel au système sont partagés
+avec `apply` — les dupliquer les aurait fait diverger à la première règle
+ajoutée d'un seul côté.
+
+Conséquence : tout ce que l'installation pose est capturé, et se défait.
+
+### Retirer
+
+```
+kurogane desinstaller --commit
+```
+
+ou le bouton de la fenêtre, qui demande confirmation en deux clics.
+
+L'ordre n'est pas négociable, et c'est tout l'intérêt d'en faire un geste :
+
+1. **Les pièces**, parce que la couche bureau réveille la vue de Windows en
+   se fermant, et qu'un exécutable en cours ne s'efface pas.
+2. **Les clés**, tant que les points de restauration existent — ils vivent
+   dans le dossier qu'on s'apprête à supprimer. Tous les points sont remontés,
+   du plus récent au plus ancien : chacun enregistre l'état d'**avant** son
+   application, et les prendre dans l'autre sens réécrirait des valeurs
+   intermédiaires par-dessus les originales.
+3. **Les fichiers**. Les journaux restent : celui de la désinstallation
+   s'écrit pendant qu'elle se déroule, et c'est la seule trace qui restera si
+   quelque chose a mal tourné.
+
+### Deux choses apprises à l'usage
+
+**`CloseMainWindow` ne ferme pas une fenêtre-outil.** La barre et la couche
+bureau portent `WS_EX_TOOLWINDOW` — elles n'ont rien à faire dans le
+sélecteur de fenêtres — et .NET ne les reconnaît alors pas comme « fenêtre
+principale ». Elles devaient donc toujours être tuées, et aucun de leurs
+nettoyages ne s'exécutait : la barre de Windows ne revenait pas, la vue des
+icônes restait endormie. On s'adresse maintenant à chaque fenêtre par
+`PostMessage(WM_CLOSE)`.
+
+**Une pièce lancée en administrateur reste hors de portée.** Un processus
+ordinaire ne peut ni lire son module ni fermer sa fenêtre. Le cas est compté
+et nommé plutôt qu'avalé par un `catch` — c'est exactement ce qui faisait
+échouer la copie sans qu'on sache pourquoi. La barre et la couche bureau
+n'ont aucun besoin de droits administrateur, et plusieurs inconvénients à
+les avoir.
+
+Chaque pièce ne tourne qu'en un exemplaire, par un verrou nommé. Trois
+occasions de doublon : l'installateur, la clé `Run`, le lancement à la main.
+
 ## Le fichier de thème
 
 ```json
@@ -262,6 +349,11 @@ comportement, et `apply` y lit **`defaut`**.
 }
 ```
 
+Une dernière section, `demarrage`, n'apparaît dans aucun thème livré :
+c'est une décision d'installation et non de thème, et c'est l'installateur
+qui la compose quand la case est cochée. Elle pose deux valeurs sous `Run`,
+en HKCU, par le socle — donc `restore` les défait.
+
 `defaut` désigne Kurogane comme ouvreur de dossiers et des nœuds de
 l'espace de noms. Il relève du socle comme le reste : `apply` le pose,
 `restore --last --commit` le retire. Absent ou faux, le double-clic reste à
@@ -307,6 +399,7 @@ src/Kurogane/
 │   ├── IconCache.cs         Rafraîchissement et purge du cache d'icônes
 │   ├── IcoWriter.cs         Écriture de .ico multi-résolution, sans dépendance
 │   ├── Elevation.cs         Droit d'écriture effectif dans HKLM
+│   ├── Unique.cs            Verrou nommé : une pièce, un exemplaire
 │   └── ColorUtil.cs         Conversions ABGR / ARGB, nuancier d'accent
 ├── Modules/
 │   ├── IThemeModule.cs      Plan() sans effet de bord, PostApply() notifie
@@ -316,7 +409,13 @@ src/Kurogane/
 │   ├── DesktopIconsModule.cs    Icônes du Bureau            (HKCU)
 │   ├── SpecialFoldersModule.cs  Dossiers du profil          (desktop.ini)
 │   ├── ShellIconsModule.cs      Dossier, lecteur, raccourci (HKLM)
-│   └── TaskbarModule.cs         Barre des tâches, menu Démarrer (HKCU)
+│   ├── TaskbarModule.cs         Barre des tâches, menu Démarrer (HKCU)
+│   ├── ExplorateurDefautModule.cs  Ouvreur de dossiers et de nœuds (HKCU)
+│   └── DemarrageModule.cs       Barre et bureau à l'ouverture (HKCU)
+├── Installation/
+│   ├── Installateur.cs      Copie, pièces au choix, pose, retrait
+│   ├── FenetreInstallateur  La fenêtre : quatre cases et un journal
+│   └── ArretNative.cs       Fermer une fenêtre-outil, que .NET ne voit pas
 ├── Probe/
 │   ├── IconProbe.cs         Diagnostic : quelles cibles répondent
 │   ├── OwnershipProbe.cs    Diagnostic : clés protégées
@@ -329,6 +428,9 @@ src/Kurogane/
 │   └── ResourceNative.cs    Lecture des ressources d'un module, en données seules
 ├── Theme/
 │   └── ThemeDefinition.cs   Modèle du fichier JSON
+├── Barre/                   La barre des tâches Kurogane
+├── Bureau/                  La couche bureau
+├── Explorateur/             L'explorateur de fichiers
 └── Program.cs               CLI
 ```
 
@@ -1061,9 +1163,15 @@ la machine d'essai n'a qu'un écran.
 
 ## État
 
-v0.96.0 — mode sombre, accent, fond d'écran, 15 icônes réparties sur trois
+v1.0.0 — mode sombre, accent, fond d'écran, 15 icônes réparties sur trois
 mécanismes (registre utilisateur, registre machine, `desktop.ini`), barre des
 tâches et menu Démarrer.
+
+**Kurogane s'installe et se retire en un bouton.** L'installation copie dans
+`%LOCALAPPDATA%\Kurogane`, pose les pièces choisies et les lance ; la
+désinstallation les arrête, défait toutes les clés posées depuis le premier
+jour, et supprime les fichiers. Les deux passent par le socle, donc rien
+n'échappe à la capture.
 
 En commandes séparées : la substitution de ressources dans
 `imageres.dll.mun` pour les cinq entrées de l'Accès rapide, la barre des
@@ -1115,6 +1223,11 @@ Windows 7 et 8. La barre des tâches de Windows 11 est dessinée en XAML. Les
 outils qui y parviennent injectent du code dans le processus du shell — ni
 réversible, ni compatible avec ce projet.
 
-Dette technique à régler avant tout empaquetage : les chemins d'icônes écrits
-dans le registre et dans les `desktop.ini` sont absolus et pointent vers le
-dossier de travail. Ils devront viser `%LOCALAPPDATA%\Kurogane\icons\`.
+La dette d'empaquetage est réglée : les chemins d'icônes restent absolus —
+Windows n'en accepte pas d'autres — mais ils visent désormais le dossier
+d'installation, parce que le thème y est posé à côté de ses ressources. Voir
+*Installer et retirer*.
+
+Ce qui reste ouvert, et qui est dit là où ça se pose : le multi-écran pour le
+placement automatique des icônes du bureau, et deux captures de ce README qui
+datent du 1er novembre.
